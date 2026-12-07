@@ -6,10 +6,8 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
-import com.k2fsa.sherpa.onnx.SileroVadModelConfig
-import com.k2fsa.sherpa.onnx.Vad
-import com.k2fsa.sherpa.onnx.VadModelConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -28,8 +26,7 @@ class AudioCaptureManager @Inject constructor(
         private const val CHANNEL = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_FLOAT
         private const val CHUNK_SIZE_SAMPLES = 1600 // 100ms at 16kHz
-        private const val VAD_MODEL_ASSET = "silero_vad.onnx"
-        private const val VAD_MIN_SEGMENT_SAMPLES = 8_000 // 0.5s
+        private const val CHUNK_MILLIS = CHUNK_SIZE_SAMPLES * 1000L / SAMPLE_RATE
     }
 
     private val _audioChunks = MutableSharedFlow<FloatArray>(extraBufferCapacity = 64)
@@ -42,13 +39,13 @@ class AudioCaptureManager @Inject constructor(
     private val accumulatedSamples = mutableListOf<FloatArray>()
     private val accumulationLock = Any()
 
-    // Online VAD for speech segments and silence filtering. The channel is
+    // Pieces of the running capture for live transcription. The channel is
     // created per capture and closed in stopCapture so a consumer can finish.
-    private val vadLock = Any()
-    private var vad: Vad? = null
-    private var speechSegmentsChannel: Channel<FloatArray>? = null
-    val currentSpeechSegments: ReceiveChannel<FloatArray>?
-        get() = speechSegmentsChannel
+    // Both are guarded by accumulationLock.
+    private var chunker: QuietPointChunker? = null
+    private var chunkChannel: Channel<FloatArray>? = null
+    val currentChunks: ReceiveChannel<FloatArray>?
+        get() = synchronized(accumulationLock) { chunkChannel }
 
     /** While paused, the mic stays open but samples are dropped. */
     @Volatile
@@ -62,11 +59,6 @@ class AudioCaptureManager @Inject constructor(
     fun startCapture() {
         if (!hasPermission) {
             throw SecurityException("RECORD_AUDIO permission not granted")
-        }
-
-        paused = false
-        synchronized(accumulationLock) {
-            accumulatedSamples.clear()
         }
 
         val minBufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL, ENCODING)
@@ -87,6 +79,7 @@ class AudioCaptureManager @Inject constructor(
 
         audioRecord = record
         record.startRecording()
+        beginCapture()
 
         recordingJob = recordingScope.launch {
             val buffer = FloatArray(CHUNK_SIZE_SAMPLES)
@@ -97,33 +90,49 @@ class AudioCaptureManager @Inject constructor(
                 if (readResult > 0) {
                     // Keep draining the AudioRecord while paused so the buffer
                     // does not back up, but drop the samples from the transcript.
-                    if (!paused) {
-                        val chunk = buffer.copyOf(readResult)
-
-                        synchronized(accumulationLock) {
-                            accumulatedSamples.add(chunk)
-                        }
-
-                        _audioChunks.tryEmit(chunk)
-                        synchronized(vadLock) {
-                            vad?.let { detector ->
-                                try {
-                                    detector.acceptWaveform(chunk)
-                                    drainVadSegments(detector)
-                                } catch (_: Exception) {
-                                    detector.release()
-                                    vad = null
-                                    speechSegmentsChannel?.close()
-                                    speechSegmentsChannel = null
-                                }
-                            }
-                        }
-                    }
+                    if (!paused) accept(buffer.copyOf(readResult))
                 } else if (readResult < 0) {
                     break
                 }
             }
         }
+    }
+
+    /**
+     * Plays [samples] into the capture at microphone speed instead of recording
+     * (self-test). The job completes when all of it has arrived; end with [stopCapture].
+     */
+    fun startReplay(samples: FloatArray): Job {
+        beginCapture()
+        return recordingScope.launch {
+            val start = SystemClock.elapsedRealtime()
+            var offset = 0
+            var chunkIndex = 0
+            while (offset < samples.size) {
+                // Paced against the start so that slow steps do not add up.
+                delay(start + ++chunkIndex * CHUNK_MILLIS - SystemClock.elapsedRealtime())
+                val end = minOf(offset + CHUNK_SIZE_SAMPLES, samples.size)
+                accept(samples.copyOfRange(offset, end))
+                offset = end
+            }
+        }.also { recordingJob = it }
+    }
+
+    private fun beginCapture() {
+        paused = false
+        synchronized(accumulationLock) {
+            accumulatedSamples.clear()
+            chunker = QuietPointChunker()
+            chunkChannel = Channel(Channel.UNLIMITED)
+        }
+    }
+
+    private fun accept(chunk: FloatArray) {
+        synchronized(accumulationLock) {
+            accumulatedSamples.add(chunk)
+            chunker?.add(chunk)?.forEach { chunkChannel?.trySend(it) }
+        }
+        _audioChunks.tryEmit(chunk)
     }
 
     /** Pauses accumulation; the microphone keeps running but samples are dropped. */
@@ -140,21 +149,6 @@ class AudioCaptureManager @Inject constructor(
         paused = false
         recordingJob?.cancel()
         recordingJob = null
-
-        synchronized(vadLock) {
-            vad?.let { detector ->
-                try {
-                    detector.flush()
-                    drainVadSegments(detector)
-                } catch (_: Exception) {
-                    // Ignore a failing detector; the full clip is still returned.
-                }
-                detector.release()
-            }
-            vad = null
-            speechSegmentsChannel?.close()
-            speechSegmentsChannel = null
-        }
 
         audioRecord?.let { record ->
             if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
@@ -174,19 +168,14 @@ class AudioCaptureManager @Inject constructor(
                 offset += chunk.size
             }
             accumulatedSamples.clear()
+
+            // Same lock as the copy above, so the pieces and the full clip match.
+            chunker?.flush()?.let { chunkChannel?.trySend(it) }
+            chunker = null
+            chunkChannel?.close()
+            chunkChannel = null
         }
 
         return allSamples
-    }
-
-    private fun drainVadSegments(detector: Vad) {
-        val channel = speechSegmentsChannel ?: return
-        while (!detector.empty()) {
-            val segment = detector.front()
-            detector.pop()
-            if (segment.samples.size >= VAD_MIN_SEGMENT_SAMPLES) {
-                channel.trySend(segment.samples)
-            }
-        }
     }
 }

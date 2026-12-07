@@ -7,7 +7,10 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -120,36 +123,44 @@ class ParakeetSherpaEngine @Inject constructor() : TranscriptionEngine {
         }
     }
 
+    // Under the same lock as initialize and release: freeing the recognizer
+    // while a decode runs crashes the app.
     override suspend fun transcribe(pcmSamples: FloatArray): String = withContext(Dispatchers.IO) {
-        val rec = recognizer
-        requireNotNull(rec) { "Recognizer not initialized — call initialize() first" }
+        mutex.withLock {
+            val rec = recognizer
+            requireNotNull(rec) { "Recognizer not initialized, call initialize() first" }
 
-        if (pcmSamples.isEmpty()) {
-            return@withContext ""
-        }
+            if (pcmSamples.isEmpty()) {
+                return@withLock ""
+            }
 
-        try {
-            val stream = rec.createStream()
-            stream.acceptWaveform(pcmSamples, 16000)
-            rec.decode(stream)
-            val result = rec.getResult(stream).text
-            stream.release()
-            result.trim()
-        } catch (e: Exception) {
-            Log.e(TAG, "Transcription failed", e)
-            ""
+            try {
+                val stream = rec.createStream()
+                stream.acceptWaveform(pcmSamples, 16000)
+                rec.decode(stream)
+                val result = rec.getResult(stream).text
+                stream.release()
+                result.trim()
+            } catch (e: Exception) {
+                Log.e(TAG, "Transcription failed", e)
+                ""
+            }
         }
     }
 
     override fun release() {
-        val rec = recognizer
-        if (rec != null) {
-            recognizer = null
-            try {
-                rec.release()
-                Log.i(TAG, "Engine released")
-            } catch (e: Exception) {
-                Log.e(TAG, "Error releasing engine", e)
+        val rec = recognizer ?: return
+        recognizer = null
+        // UNDISPATCHED frees it right here when idle. During a decode it queues
+        // for the lock ahead of a following initialize, without blocking the caller.
+        CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.UNDISPATCHED) {
+            mutex.withLock {
+                try {
+                    rec.release()
+                    Log.i(TAG, "Engine released")
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error releasing engine", e)
+                }
             }
         }
     }

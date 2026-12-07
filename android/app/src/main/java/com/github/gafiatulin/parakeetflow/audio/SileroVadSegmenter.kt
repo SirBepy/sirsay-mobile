@@ -14,8 +14,8 @@ import javax.inject.Singleton
 /**
  * Silero VAD bundled as a small ONNX asset and driven by Sherpa-ONNX.
  *
- * The detector returns speech-only segments, which the dictation pipeline uses
- * both as a silence gate and as natural chunk boundaries for long recordings.
+ * The dictation pipeline uses it only as a silence gate, for pieces too quiet
+ * for the energy check.
  */
 @Singleton
 class SileroVadSegmenter @Inject constructor(

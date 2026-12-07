@@ -73,30 +73,25 @@ class DictationOrchestrator @Inject constructor(
     @Volatile
     private var isRecording = false
     private var chunkSession: ChunkTranscriptionSession? = null
-    private var injectedSamples: FloatArray? = null
+    private var isTestRecording = false
+
+    // The service and a recording can both ask for the speech model at once.
+    private val asrInitLock = Mutex()
 
     // Two parallel LLM loads get the app killed for memory.
     private val llmInitLock = Mutex()
 
-    /** Runs the whole pipeline on pre-recorded audio instead of the microphone (self-test). */
+    /** Dictates pre-recorded audio, played at microphone speed (self-test). */
     fun processTestAudio(samples: FloatArray) {
-        if (isRecording) return
-        injectedSamples = samples
-        isRecording = true
-        scope.launch {
-            // ASR before LLM, the same load order as a started service.
-            initializeEngine()
-            warmUpCleanup()
-            stopRecordingAndProcess()
-        }
+        scope.launch { startRecording(testAudio = samples) }
     }
 
     /**
      * Initializes the ASR engine with models from ModelManager.
      * Must be called before the first transcription attempt.
      */
-    suspend fun initializeEngine(force: Boolean = false): Boolean {
-        if (!force && transcriptionEngine.isReady) return true
+    suspend fun initializeEngine(force: Boolean = false): Boolean = asrInitLock.withLock {
+        if (!force && transcriptionEngine.isReady) return@withLock true
 
         if (force) {
             Log.i(TAG, "Force reinitializing engines")
@@ -107,7 +102,7 @@ class DictationOrchestrator @Inject constructor(
         val modelDir = modelManager.getAsrModelDir()
         if (!modelDir.exists()) {
             Log.e(TAG, "ASR model directory does not exist: ${modelDir.absolutePath}")
-            return false
+            return@withLock false
         }
 
         Log.i(TAG, "Initializing ASR engine from ${modelDir.absolutePath}")
@@ -129,7 +124,7 @@ class DictationOrchestrator @Inject constructor(
             }
         }
 
-        return success
+        success
     }
 
     /** Loads the cleanup model while the user is still speaking. */
@@ -163,7 +158,9 @@ class DictationOrchestrator @Inject constructor(
     /**
      * Starts audio capture. No-op if already recording.
      */
-    fun startRecording() {
+    fun startRecording() = startRecording(testAudio = null)
+
+    private fun startRecording(testAudio: FloatArray?) {
         if (isRecording) {
             Log.w(TAG, "Already recording, ignoring startRecording()")
             return
@@ -172,11 +169,25 @@ class DictationOrchestrator @Inject constructor(
         try {
             isRecording = true
             serviceBridge.updatePhase(AppPhase.RECORDING)
-            audioCaptureManager.startCapture()
-            pipelineLog.add("recording started, asrReady=${transcriptionEngine.isReady} llmReady=${postProcessor.isReady}")
-            if (transcriptionEngine.isReady) {
-                audioCaptureManager.currentSpeechSegments?.let { segments ->
-                    chunkSession = ChunkTranscriptionSession(transcriptionEngine, segments, scope)
+            isTestRecording = testAudio != null
+            val replay = testAudio?.let(audioCaptureManager::startReplay)
+            if (replay == null) audioCaptureManager.startCapture()
+            pipelineLog.add("recording started, test=$isTestRecording asrReady=${transcriptionEngine.isReady} llmReady=${postProcessor.isReady}")
+            chunkSession = ChunkTranscriptionSession(
+                engine = transcriptionEngine,
+                chunks = checkNotNull(audioCaptureManager.currentChunks),
+                scope = scope,
+                prepare = { initializeEngine() },
+                hasSpeech = { chunk ->
+                    SpeechActivityDetector.containsSpeech(chunk) ||
+                        vadSegmenter.segments(chunk).isNotEmpty()
+                }
+            )
+            replay?.let { job ->
+                scope.launch {
+                    job.join()
+                    // Cancelled means the recording was already stopped by hand.
+                    if (!job.isCancelled) stopRecordingAndProcess()
                 }
             }
             scope.launch { feedbackManager.onRecordingStart() }
@@ -220,6 +231,9 @@ class DictationOrchestrator @Inject constructor(
             return
         }
         isRecording = false
+        val isTest = isTestRecording
+        val session = chunkSession
+        chunkSession = null
 
         scope.launch {
             try {
@@ -227,76 +241,34 @@ class DictationOrchestrator @Inject constructor(
                 feedbackManager.onRecordingStop()
 
                 // 1. Stop recording, get all accumulated audio samples
-                val isTest = injectedSamples != null
-                val samples = injectedSamples?.also { injectedSamples = null }
-                    ?: audioCaptureManager.stopCapture()
+                val doneAtStop = session?.processed ?: 0
+                val samples = audioCaptureManager.stopCapture()
+                val processingStart = System.currentTimeMillis()
                 pipelineLog.add("stopped, test=$isTest samples=${samples.size} peak=${samples.maxOfOrNull { kotlin.math.abs(it) }}")
-                if (samples.isEmpty()) {
+                if (samples.isEmpty() || session == null) {
                     Log.d(TAG, "No audio samples captured")
-                    chunkSession?.cancel()
-                    chunkSession = null
+                    session?.cancel()
                     serviceBridge.updatePhase(AppPhase.IDLE)
                     return@launch
                 }
                 Log.d(TAG, "Captured ${samples.size} samples (${samples.size / AudioCaptureManager.SAMPLE_RATE}s)")
+                val audioMillis = (samples.size * 1000L) / AudioCaptureManager.SAMPLE_RATE
 
-                val onlineChunks = chunkSession?.finish()
-                chunkSession = null
-                val vadSegments = if (onlineChunks != null && onlineChunks.segmentCount > 1) {
-                    emptyList()
-                } else {
-                    vadSegmenter.segments(samples)
+                // 2. Transcribe: most pieces were done while recording, the rest finish here.
+                val transcript = session.finish()
+                if (transcript == null) {
+                    pipelineLog.add("end: ASR engine could not initialize")
+                    handleError()
+                    return@launch
                 }
-                val speechSegments = when {
-                    onlineChunks != null &&
-                        onlineChunks.segmentCount > 1 &&
-                        onlineChunks.speechSamples >= samples.size / 2 &&
-                        onlineChunks.text.isNotBlank() -> emptyList()
-                    // The VAD can keep only a fraction of clear speech (seen: 0.26 s of
-                    // 7.4 s), so its cuts are trusted only when they cover most of the audio.
-                    vadSegments.sumOf { it.size } >= samples.size / 2 -> vadSegments
-                    vadSegments.isNotEmpty() ||
-                        SpeechActivityDetector.containsSpeech(samples) -> listOf(samples)
-                    else -> emptyList()
-                }
-                if (speechSegments.isEmpty()) {
+                if (transcript.speechChunks == 0) {
                     pipelineLog.add("end: speech gate rejected capture")
                     serviceBridge.updatePhase(AppPhase.IDLE)
                     return@launch
                 }
-
-                val audioMillis = (samples.size * 1000L) / AudioCaptureManager.SAMPLE_RATE
-                val processingStart = System.currentTimeMillis()
-
-                // 2. Transcribe audio to text
-                if (!transcriptionEngine.isReady) {
-                    Log.i(TAG, "Engine not ready, initializing...")
-                    if (!initializeEngine()) {
-                        pipelineLog.add("end: ASR engine could not initialize")
-                        handleError()
-                        return@launch
-                    }
-                }
-                pipelineLog.add("segments=${speechSegments.map { it.size }} asrDir=${modelManager.getAsrModelDir().name}")
-                val asrStart = System.currentTimeMillis()
-                val rawText = if (onlineChunks != null &&
-                    onlineChunks.segmentCount > 1 &&
-                    onlineChunks.speechSamples >= samples.size / 2 &&
-                    onlineChunks.text.isNotBlank()
-                ) {
-                    Log.d(TAG, "Using ${onlineChunks.segmentCount} online VAD segments")
-                    onlineChunks.text
-                } else if (speechSegments.size == 1 &&
-                    speechSegments.first().size >= samples.size * 9 / 10
-                ) {
-                    transcriptionEngine.transcribe(samples)
-                } else {
-                    Log.d(TAG, "Transcribing ${speechSegments.size} VAD segment(s)")
-                    speechSegments.mapNotNull { segment ->
-                        transcriptionEngine.transcribe(segment).takeIf { it.isNotBlank() }
-                    }.joinToString(" ")
-                }
-                val asrMillis = System.currentTimeMillis() - asrStart
+                val asrMillis = System.currentTimeMillis() - processingStart
+                pipelineLog.add("chunks=${transcript.chunkSizes} doneAtStop=$doneAtStop asrDir=${modelManager.getAsrModelDir().name}")
+                val rawText = transcript.text
                 if (rawText.isBlank()) {
                     pipelineLog.add("end: empty transcription")
                     serviceBridge.updatePhase(AppPhase.IDLE)
