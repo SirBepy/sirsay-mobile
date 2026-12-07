@@ -26,6 +26,12 @@ class PromptBuilderTest {
     }
 
     @Test
+    fun `prompt forbids em dashes unless they are allowed`() {
+        assertTrue(promptBuilder.buildSystemPrompt(AppContext()).contains("Never write em dashes"))
+        assertFalse(promptBuilder.buildSystemPrompt(AppContext(), allowEmDashes = true).contains("em dash"))
+    }
+
+    @Test
     fun `prompt ends with the last example`() {
         val prompt = promptBuilder.buildSystemPrompt(AppContext())
         assertTrue(prompt.trimEnd().endsWith("3. Book the flight"))

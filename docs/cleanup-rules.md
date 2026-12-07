@@ -10,6 +10,7 @@ The rules are written for English.
 2. Filler and stutter filter (when the filler filter setting is on).
 3. Decide whether the cleanup model is needed.
 4. Cleanup model (when cleanup is on and step 3 did not skip it).
+5. Em dash replacement on the text about to be inserted (unless the user allows em dashes).
 
 ## 1. Custom words
 
@@ -62,12 +63,30 @@ The model must:
 - Keep all other content and meaning. No summarizing, translating or added words.
 - Never answer the transcript. Questions and greetings stay questions and greetings.
 - Return already clean text unchanged.
+- Write no em dashes or spaced en dashes (this line is left out of the prompt when the user allows em dashes).
 
 The system prompt and its examples are in `android/app/src/main/java/com/github/gafiatulin/parakeetflow/llm/PromptBuilder.kt`. The transcript is sent inside `<transcript>` tags.
 
 ### Safety net
 
 The app inserts the step 2 text instead of the model's reply when the reply is empty, takes longer than 30 seconds, fails, or looks like an answer: longer than twice the input plus 40 characters, or sharing almost no words with it.
+
+## 5. Em dashes
+
+The setting "Allow em dashes" is off by default. While it is off, every inserted text goes through this replacement, whether it came from the model, from step 2 or from "Use mine". While it is on, the text is inserted as it is.
+
+An en dash counts only when it has a space (or a line end) on both sides. Between two numbers it counts either way.
+
+| Where the dash is | Result |
+|---|---|
+| Between numbers: "5 to 10" written with a dash | "5-10" |
+| At the start of a line | "- " (a bullet) |
+| At the end of a line or before a closing quote or bracket (cut-off speech) | a hyphen |
+| Right after an opening quote or bracket | removed |
+| Next to a punctuation mark | removed |
+| Anywhere else | ", " |
+
+An en dash joining two words ("London to Paris" written without spaces) and ordinary hyphens are kept.
 
 ## The cases file
 
@@ -76,6 +95,7 @@ Each case has an `id`, a `check`, an `input` and an `expected` value.
 | `check` | What `expected` is | How to test it |
 |---|---|---|
 | `text` | The text after steps 1 and 2 | Exact match, in a unit test |
+| `final` | The text after step 5, with em dashes not allowed | Exact match, in a unit test |
 | `skip` | `true` if the model is skipped, after steps 1 to 3 | Exact match, in a unit test |
 | `model` | The text the model should produce | Unit tests check that the input reaches the model and that the safety net accepts the target. The wording itself needs a run with a real model |
 

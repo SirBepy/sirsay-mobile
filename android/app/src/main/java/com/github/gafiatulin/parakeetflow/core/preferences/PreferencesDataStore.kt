@@ -32,6 +32,7 @@ class PreferencesDataStore @Inject constructor(
     private object Keys {
         val LLM_ENABLED = booleanPreferencesKey("llm_enabled")
         val FILLER_FILTER_ENABLED = booleanPreferencesKey("filler_filter_enabled")
+        val ALLOW_EM_DASHES = booleanPreferencesKey("allow_em_dashes")
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
         val AUDIO_FEEDBACK = booleanPreferencesKey("audio_feedback")
         val BUBBLE_POSITION_X = intPreferencesKey("bubble_position_x")
@@ -61,6 +62,7 @@ class PreferencesDataStore @Inject constructor(
         UserSettings(
             llmEnabled = prefs[Keys.LLM_ENABLED] ?: true,
             fillerFilterEnabled = prefs[Keys.FILLER_FILTER_ENABLED] ?: true,
+            allowEmDashes = prefs[Keys.ALLOW_EM_DASHES] ?: false,
             hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
             audioFeedback = prefs[Keys.AUDIO_FEEDBACK] ?: true,
             bubblePosition = BubblePosition(
@@ -97,6 +99,10 @@ class PreferencesDataStore @Inject constructor(
 
     suspend fun setFillerFilterEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.FILLER_FILTER_ENABLED] = enabled }
+    }
+
+    suspend fun setAllowEmDashes(allowed: Boolean) {
+        context.dataStore.edit { it[Keys.ALLOW_EM_DASHES] = allowed }
     }
 
     suspend fun setHapticFeedback(enabled: Boolean) {

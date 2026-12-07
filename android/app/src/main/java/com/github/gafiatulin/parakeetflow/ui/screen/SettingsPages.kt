@@ -212,6 +212,12 @@ fun ProcessingSettingsPage(
                 reload()
             }
         )
+        SwitchItem(
+            title = "Allow em dashes",
+            description = "When off, they become commas or hyphens",
+            checked = settings.allowEmDashes,
+            onCheckedChange = { settingsViewModel.setAllowEmDashes(it) }
+        )
     }
 }
 

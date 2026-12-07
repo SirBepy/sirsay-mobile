@@ -1,6 +1,7 @@
 package com.github.gafiatulin.parakeetflow
 
 import com.github.gafiatulin.parakeetflow.core.util.CustomWords
+import com.github.gafiatulin.parakeetflow.core.util.DashFilter
 import com.github.gafiatulin.parakeetflow.core.util.FillerWordFilter
 import com.github.gafiatulin.parakeetflow.core.util.WordRule
 import com.github.gafiatulin.parakeetflow.llm.PromptBuilder
@@ -50,7 +51,7 @@ class CleanupCasesTest {
 
     @Test
     fun `every case has a known check`() {
-        assertTrue(cases.all { it.string("check") in setOf("text", "skip", "model") })
+        assertTrue(cases.all { it.string("check") in setOf("text", "skip", "model", "final") })
     }
 
     @Test
@@ -60,6 +61,11 @@ class CleanupCasesTest {
             it.string("expected"),
             FillerWordFilter.filter(CustomWords.apply(it.string("input"), it.words()))
         )
+    }
+
+    @Test
+    fun `final cases`() = casesFor("final").forEach {
+        assertEquals(it.string("id"), it.string("expected"), DashFilter.filter(it.string("input")))
     }
 
     @Test

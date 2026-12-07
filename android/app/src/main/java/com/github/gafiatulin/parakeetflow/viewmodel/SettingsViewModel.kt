@@ -29,6 +29,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesDataStore.setFillerFilterEnabled(enabled) }
     }
 
+    fun setAllowEmDashes(allowed: Boolean) {
+        viewModelScope.launch { preferencesDataStore.setAllowEmDashes(allowed) }
+    }
+
     fun setHapticFeedback(enabled: Boolean) {
         viewModelScope.launch { preferencesDataStore.setHapticFeedback(enabled) }
     }

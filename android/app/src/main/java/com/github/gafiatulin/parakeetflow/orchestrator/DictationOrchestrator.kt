@@ -10,6 +10,7 @@ import com.github.gafiatulin.parakeetflow.context.ContextReader
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
 import com.github.gafiatulin.parakeetflow.core.model.TranscriptionRecord
 import com.github.gafiatulin.parakeetflow.core.util.CustomWords
+import com.github.gafiatulin.parakeetflow.core.util.DashFilter
 import com.github.gafiatulin.parakeetflow.core.util.FillerWordFilter
 import com.github.gafiatulin.parakeetflow.export.TranscriptExporter
 import com.github.gafiatulin.parakeetflow.feedback.FeedbackManager
@@ -302,12 +303,12 @@ class DictationOrchestrator @Inject constructor(
                 val llmStart = System.currentTimeMillis()
                 val skipCleanup = filteredText == rawText && promptBuilder.canSkipCleanup(rawText)
                 var keptMine = false
-                val cleanedText = if (settings.llmEnabled && !skipCleanup) {
+                val chosenText = if (settings.llmEnabled && !skipCleanup) {
                     // Not a child of this job: "Use mine" inserts without waiting for it.
                     val rewrite = scope.async {
                         // Waits out a model that is still loading instead of inserting raw text.
                         initializeLlm()
-                        postProcessor.cleanup(filteredText, appContext)
+                        postProcessor.cleanup(filteredText, appContext, settings.allowEmDashes)
                     }
                     // Password text is never put on screen.
                     if (appContext.isPassword) {
@@ -319,6 +320,7 @@ class DictationOrchestrator @Inject constructor(
                 } else {
                     filteredText
                 }
+                val cleanedText = if (settings.allowEmDashes) chosenText else DashFilter.filter(chosenText)
                 val llmMillis = System.currentTimeMillis() - llmStart
                 Log.d(TAG, "Cleaned text: $cleanedText")
 

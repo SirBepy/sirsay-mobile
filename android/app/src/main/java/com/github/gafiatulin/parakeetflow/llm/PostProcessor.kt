@@ -79,7 +79,11 @@ class PostProcessor @Inject constructor(
         }
     }
 
-    suspend fun cleanup(rawText: String, appContext: AppContext): String = withContext(Dispatchers.IO) {
+    suspend fun cleanup(
+        rawText: String,
+        appContext: AppContext,
+        allowEmDashes: Boolean = false
+    ): String = withContext(Dispatchers.IO) {
         if (!isInitialized || engine == null) {
             Log.w(TAG, "LLM not initialized, returning raw text")
             return@withContext rawText
@@ -90,7 +94,7 @@ class PostProcessor @Inject constructor(
         }
 
         try {
-            val systemPrompt = promptBuilder.buildSystemPrompt(appContext)
+            val systemPrompt = promptBuilder.buildSystemPrompt(appContext, allowEmDashes)
 
             val convConfig = ConversationConfig(
                 systemInstruction = Contents.of(systemPrompt),

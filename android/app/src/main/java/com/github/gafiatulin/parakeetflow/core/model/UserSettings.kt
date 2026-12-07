@@ -5,6 +5,7 @@ import com.github.gafiatulin.parakeetflow.core.util.WordRule
 data class UserSettings(
     val llmEnabled: Boolean = true,
     val fillerFilterEnabled: Boolean = true,
+    val allowEmDashes: Boolean = false,
     val hapticFeedback: Boolean = true,
     val audioFeedback: Boolean = true,
     val bubblePosition: BubblePosition = BubblePosition(x = -1, y = -1),

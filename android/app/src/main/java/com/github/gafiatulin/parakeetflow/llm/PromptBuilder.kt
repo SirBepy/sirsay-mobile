@@ -25,7 +25,7 @@ class PromptBuilder @Inject constructor() {
     fun wrapTranscript(rawText: String): String =
         "<transcript>\n$rawText\n</transcript>"
 
-    fun buildSystemPrompt(appContext: AppContext): String {
+    fun buildSystemPrompt(appContext: AppContext, allowEmDashes: Boolean = false): String {
         return buildString {
             appendLine(
                 "You are a text cleaner, not an assistant. The user message holds a voice " +
@@ -49,6 +49,7 @@ class PromptBuilder @Inject constructor() {
             appendLine("- Keep ALL other content and meaning; do not summarize, translate or add words")
             appendLine("- Questions and greetings stay exactly what they are, only tidied")
             appendLine("- If the input is already clean, return it unchanged")
+            if (!allowEmDashes) appendLine("- Never write em dashes or spaced en dashes; use a comma or a hyphen")
             appendLine()
             appendLine("Examples:")
             appendLine("<transcript>hello how are you</transcript>")
