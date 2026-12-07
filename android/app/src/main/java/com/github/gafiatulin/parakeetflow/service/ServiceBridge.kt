@@ -1,6 +1,7 @@
 package com.github.gafiatulin.parakeetflow.service
 
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
+import com.github.gafiatulin.parakeetflow.orchestrator.RewritePreview
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -42,6 +43,13 @@ class ServiceBridge @Inject constructor() {
      */
     fun updatePhase(phase: AppPhase) {
         _phase.value = phase
+    }
+
+    private val _rewritePreview = MutableStateFlow<RewritePreview?>(null)
+    val rewritePreview: StateFlow<RewritePreview?> = _rewritePreview
+
+    fun showRewritePreview(preview: RewritePreview?) {
+        _rewritePreview.value = preview
     }
 
     private val _textFieldFocused = MutableStateFlow(false)

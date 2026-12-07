@@ -55,6 +55,10 @@ class BubbleOverlayManager @Inject constructor() {
     private var dismissView: ComposeView? = null
     private var dismissLifecycleOwner: BubbleLifecycleOwner? = null
 
+    // Raw text shown while the rewrite runs
+    private var cardView: ComposeView? = null
+    private var cardLifecycleOwner: BubbleLifecycleOwner? = null
+
     // State
     val phase = mutableStateOf(AppPhase.IDLE)
     private val dismissProgress = mutableFloatStateOf(0f)
@@ -353,6 +357,51 @@ class BubbleOverlayManager @Inject constructor() {
         dismissView = null
     }
 
+    // -- Rewrite card --
+
+    /** Sits above the bubble, or below it when the bubble is in the top part of the screen. */
+    fun showRewriteCard(context: Context, rawText: String, onUseMine: () -> Unit) {
+        hideRewriteCard()
+        val wm = windowManager ?: return
+        if (bubbleView == null) return
+
+        val owner = BubbleLifecycleOwner()
+        cardLifecycleOwner = owner
+
+        val padding = (BUBBLE_PADDING_DP * density).toInt()
+        val below = currentY < screenHeight / 3
+        val params = createOverlayParams(screenWidth, WindowManager.LayoutParams.WRAP_CONTENT).apply {
+            gravity = (if (below) Gravity.TOP else Gravity.BOTTOM) or Gravity.LEFT
+            y = if (below) currentY + bubbleSizePx - padding else screenHeight - currentY - padding
+        }
+
+        val view = ComposeView(context).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent { RewriteCard(rawText, onUseMine) }
+        }
+
+        owner.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        owner.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        owner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+
+        cardView = view
+        wm.addView(view, params)
+    }
+
+    fun hideRewriteCard() {
+        cardLifecycleOwner?.let {
+            it.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            it.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            it.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        }
+        cardLifecycleOwner = null
+        cardView?.let {
+            try { windowManager?.removeView(it) } catch (_: Exception) {}
+        }
+        cardView = null
+    }
+
     // -- Haptics --
 
     private fun performHapticTick() {
@@ -388,6 +437,7 @@ class BubbleOverlayManager @Inject constructor() {
         snapAnim?.cancel()
         snapAnim = null
         hideDismissZone()
+        hideRewriteCard()
 
         lifecycleOwner?.let {
             it.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)

@@ -58,6 +58,7 @@ class DictationService : Service() {
         createNotificationChannel()
         observePhaseChanges()
         observeTextFieldFocus()
+        observeRewritePreview()
         Log.i(TAG, "DictationService created")
     }
 
@@ -183,6 +184,20 @@ class DictationService : Service() {
                     if (!lingering) {
                         Log.d(TAG, "No text field focused, hiding bubble")
                         bubbleOverlayManager.dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeRewritePreview() {
+        serviceScope.launch {
+            serviceBridge.rewritePreview.collect { preview ->
+                if (preview == null) {
+                    bubbleOverlayManager.hideRewriteCard()
+                } else {
+                    bubbleOverlayManager.showRewriteCard(this@DictationService, preview.rawText) {
+                        preview.useMine.complete(Unit)
                     }
                 }
             }

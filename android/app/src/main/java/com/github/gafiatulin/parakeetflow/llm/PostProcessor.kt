@@ -9,6 +9,8 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.github.gafiatulin.parakeetflow.core.model.AppContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -23,6 +25,9 @@ class PostProcessor @Inject constructor(
     }
 
     private var engine: Engine? = null
+
+    // LiteRT-LM runs one conversation at a time, and an abandoned rewrite may still be running.
+    private val conversationLock = Mutex()
 
     @Volatile
     private var isInitialized = false
@@ -96,12 +101,14 @@ class PostProcessor @Inject constructor(
                     )
                 )
 
-                engine!!.createConversation(convConfig).use { conv ->
-                    // Some models emit thinking tags even when asked not to.
-                    conv.sendMessage(promptBuilder.wrapTranscript(rawText)).toString().trim()
-                        .replace(Regex("(?s)<think>.*?</think>\\s*"), "")
-                        .replace(Regex("</?transcript>"), "")
-                        .trim()
+                conversationLock.withLock {
+                    engine!!.createConversation(convConfig).use { conv ->
+                        // Some models emit thinking tags even when asked not to.
+                        conv.sendMessage(promptBuilder.wrapTranscript(rawText)).toString().trim()
+                            .replace(Regex("(?s)<think>.*?</think>\\s*"), "")
+                            .replace(Regex("</?transcript>"), "")
+                            .trim()
+                    }
                 }
             }
 

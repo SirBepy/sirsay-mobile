@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -320,17 +321,29 @@ class DictationOrchestrator @Inject constructor(
                 // 5. LLM post-processing (if enabled and available)
                 val llmStart = System.currentTimeMillis()
                 val skipCleanup = filteredText == rawText && promptBuilder.canSkipCleanup(rawText)
+                var keptMine = false
                 val cleanedText = if (settings.llmEnabled && !skipCleanup) {
-                    // Waits out a model that is still loading instead of inserting raw text.
-                    initializeLlm()
-                    postProcessor.cleanup(filteredText, appContext)
+                    // Not a child of this job: "Use mine" inserts without waiting for it.
+                    val rewrite = scope.async {
+                        // Waits out a model that is still loading instead of inserting raw text.
+                        initializeLlm()
+                        postProcessor.cleanup(filteredText, appContext)
+                    }
+                    val preview = RewritePreview(rawText)
+                    // Password text is never put on screen.
+                    if (!appContext.isPassword) serviceBridge.showRewritePreview(preview)
+                    try {
+                        preview.choose(rewrite).also { keptMine = preview.useMine.isCompleted }
+                    } finally {
+                        serviceBridge.showRewritePreview(null)
+                    }
                 } else {
                     filteredText
                 }
                 val llmMillis = System.currentTimeMillis() - llmStart
                 Log.d(TAG, "Cleaned text: $cleanedText")
 
-                pipelineLog.add("asr=${asrMillis}ms llm=${llmMillis}ms llmReady=${postProcessor.isReady} skipped=$skipCleanup")
+                pipelineLog.add("asr=${asrMillis}ms llm=${llmMillis}ms llmReady=${postProcessor.isReady} skipped=$skipCleanup keptMine=$keptMine")
                 // Real dictations never reach this file; only self-test audio does.
                 if (isTest) pipelineLog.add("raw=[$rawText] cleaned=[$cleanedText]")
 
