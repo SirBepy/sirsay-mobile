@@ -1,84 +1,104 @@
 <p align="center">
-  <img src="app-icon.png" width="128" alt="ParakeetFlow icon">
+  <img src="docs/readme/banner.png" alt="SirSay Android: talk into any text box, nothing leaves your phone" width="100%">
 </p>
-<h1 align="center">ParakeetFlow</h1>
+
+<h1 align="center">SirSay Android</h1>
+
+<p align="center"><b>Voice dictation for any Android app, with speech recognition and cleanup on the phone.</b></p>
+
 <p align="center">
-  <a href="https://github.com/gafiatulin/parakeet-flow/releases/latest">
-    <img src="https://img.shields.io/badge/Download-Latest%20Release-1a1a3e?style=for-the-badge" alt="Latest Release">
-  </a>
+  <a href="https://github.com/SirBepy/sirsay-android/releases/latest">Download</a> ·
+  <a href="https://github.com/SirBepy/sirsay-desktop">SirSay Desktop</a> ·
+  <a href="docs/cleanup-rules.md">Cleanup rules</a> ·
+  <a href="https://github.com/gafiatulin/parakeet-flow">Upstream project</a>
 </p>
 
-On-device voice dictation with LLM post-processing. Hold a hotkey (or tap a bubble) to record, release to transcribe and insert cleaned-up text at the cursor. All processing happens locally — no cloud APIs.
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-8%2B-4F46E5?style=flat-square&logo=android&logoColor=white" alt="Android 8 or newer">
+  <img src="https://img.shields.io/badge/CPU-arm64-4F46E5?style=flat-square" alt="arm64 only">
+  <img src="https://img.shields.io/badge/Kotlin-Compose-4F46E5?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin and Jetpack Compose">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-4F46E5?style=flat-square" alt="MIT license"></a>
+  <a href="https://github.com/gafiatulin/parakeet-flow"><img src="https://img.shields.io/badge/Fork_of-parakeet--flow-2b2580?style=flat-square&logo=github&logoColor=white" alt="Fork of gafiatulin/parakeet-flow"></a>
+</p>
 
-> **Note:** This project is an ongoing experiment with agentic coding flows — almost one-shotting entire apps and features. Expect rough edges.
+> [!NOTE]
+> SirSay Android is a fork of **[ParakeetFlow](https://github.com/gafiatulin/parakeet-flow) by Victor Gafiatulin** (MIT). The hard part, on-device dictation behind a floating bubble, is theirs. [What SirSay adds](#-what-sirsay-adds) is listed below.
 
-## Features
+## 📸 Screenshots
 
-- **Push-to-talk and hands-free** — hold a hotkey to record, or quick-tap for hands-free mode (macOS); tap or long-press the floating bubble (Android)
-- **Broad model catalog** — Apple Speech, Parakeet v2/Ultra, Bark 3.0/3.0 Clean, Qwen3-ASR 0.6B, and Nemotron 3.5 Streaming on macOS; Parakeet v2/v3 and SenseVoice Small on Android
-- **Backtrack correction** — say "actually", "scratch that", or "no wait" to revise what you just said ("coffee at 2 actually 3" → "coffee at 3")
-- **Stutter and false start removal** — repeated words and immediate restarts are cleaned up ("I I think" → "I think")
-- **Voice formatting commands** — "new line", "new paragraph", "comma", "period", etc. are converted to punctuation (macOS)
-- **Numbered list formatting** — dictate items with numbers and they're formatted as a list (macOS)
-- **Speech VAD and chunking** — Silero VAD gates silence; Android transcribes completed speech segments while recording, then joins them at stop
-- **Live partial text** — Parakeet and Nemotron dictation stream partial text as you speak (macOS)
-- **Performance history and benchmark** — per-dictation latency/RTF, an aggregate Performance pane, and an active-model benchmark on generated speech (macOS)
-- **History export** — Markdown/JSON on macOS, optional Markdown + WAV folder export on Android
-- **Shortcut modes and update checks** — hold/tap-lock or toggle on macOS, plus a GitHub-release update check on both platforms
-- **Fine-tuned cleanup** — the macOS MLX default is a Qwen3.5-0.8B Parakeet transcript-cleanup fine-tune
-- **Filler word removal**: strips um, uh, er and similar sounds via regex before the LLM, which also drops filler uses of "like" or "you know" (toggleable; Android rules in [docs/cleanup-rules.md](docs/cleanup-rules.md))
-- **Custom dictionary** — add names, technical terms, or frequently misheard words; fuzzy matching (Levenshtein + Soundex) auto-corrects ASR errors before LLM cleanup, and dictionary words are injected into the LLM prompt as preferred spellings (macOS)
-- **Context-aware cleanup** — reads the active app, window title, and surrounding text; adapts tone (casual for Slack, formal for Mail, technical for Xcode) (macOS)
-- **Recording overlay** — animated waveform indicator while recording (macOS)
-- **Transcription history** — log of past dictations with full pipeline visibility (raw ASR → filtered → dictionary → LLM output), stored in SwiftData (macOS)
+<table>
+  <tr>
+    <td width="25%" align="center"><img src="docs/readme/look.png" alt="Look screen with a preview of the dictation card" width="100%"><br><sub>Colour each dictation moment</sub></td>
+    <td width="25%" align="center"><img src="docs/readme/history.png" alt="History screen with today's word count" width="100%"><br><sub>History and today's word count</sub></td>
+    <td width="25%" align="center"><img src="docs/readme/words.png" alt="Words screen with custom spellings" width="100%"><br><sub>Your own spellings</sub></td>
+    <td width="25%" align="center"><img src="docs/readme/settings.png" alt="Settings screen" width="100%"><br><sub>One page per settings group</sub></td>
+  </tr>
+</table>
 
-## Platforms
+## 🎙️ How it works
 
-### [macOS](mac/)
+1. Focus a text box in any app. A bubble appears.
+2. Tap it (or hold it) and talk.
+3. Your words show in a card while the cleanup model rewrites them. Tap **Use mine** to skip the rewrite.
+4. The text is typed into the box.
 
-Menu bar app for macOS 26+ (Tahoe). Uses Apple SpeechAnalyzer for streaming ASR and Apple FoundationModels for LLM cleanup. Alternative backends via FluidAudio (Parakeet TDT) and MLX (Qwen, Phi, Llama).
-
-**Quick start** — requires [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`):
-
-```bash
-cd mac
-xcodegen generate
-xcodebuild build -scheme ParakeetFlow -configuration Debug
+```mermaid
+flowchart LR
+  A[Bubble] --> B[Speech recognition] --> C[Your spellings] --> D[Filler filter] --> E[Cleanup model] --> F[Your text box]
+  classDef core fill:#4F46E5,stroke:#4F46E5,color:#fff
+  classDef step fill:#2b2580,stroke:#4F46E5,color:#fff
+  class A,F core
+  class B,C,D,E step
 ```
 
-See the [macOS README](mac/README.md) for detailed build instructions, prerequisites, permissions, and configuration options.
+Audio and text are processed on the phone. The app goes online to download its models from Hugging Face and, when you tap **Check for updates**, to ask GitHub for the latest release.
 
-### [Android](android/)
+## ✨ What SirSay adds
 
-Floating bubble overlay for Android 8+. Uses Sherpa-ONNX with NVIDIA Parakeet TDT 0.6B (int8) for ASR and LiteRT-LM with Gemma 4 E2B for LLM cleanup.
+<table>
+  <tr>
+    <td width="33%" valign="top">💬 <b>Dictation card</b><br>The bubble grows into a card with your raw words and a <b>Use mine</b> button while the rewrite runs.</td>
+    <td width="33%" valign="top">🧠 <b>Gemma 4 cleanup</b><br>Handles self-corrections and spoken lists. If the reply looks like an answer, or takes over 30 s, your own words are used.</td>
+    <td width="33%" valign="top">📖 <b>Words tab</b><br>"When it hears X, write Y" rules for names and terms.</td>
+  </tr>
+  <tr>
+    <td valign="top">✂️ <b>Careful filtering</b><br>Only um, uh, erm, ah and er are always removed, so "I like it" stays whole.</td>
+    <td valign="top">⚡ <b>Short messages skip the model</b><br>A short, clean sentence is typed straight away.</td>
+    <td valign="top">⏱️ <b>Better long recordings</b><br>Audio is cut at the quietest point, so pieces are transcribed while you talk.</td>
+  </tr>
+  <tr>
+    <td valign="top">⌨️ <b>No clipboard typing</b><br>On Android 13+ text goes in through the input connection. Password text is never copied.</td>
+    <td valign="top">🎨 <b>New look</b><br>Words, History and Settings tabs, a colour for each dictation moment, a new name and icon.</td>
+    <td valign="top">🔒 <b>Privacy hardening</b><br>App backup is off and the text around your cursor is no longer read into the prompt.</td>
+  </tr>
+</table>
 
-**Quick start** — requires JDK 17+ and Android SDK with API 36:
+The filtering and cleanup behaviour is written down in [docs/cleanup-rules.md](docs/cleanup-rules.md), shared with [SirSay Desktop](https://github.com/SirBepy/sirsay-desktop).
+
+## 📦 Install
+
+1. Download `SirSay-v*.apk` from the [latest release](https://github.com/SirBepy/sirsay-android/releases/latest) and open it on an arm64 phone running Android 8 or newer.
+2. Grant microphone, display over other apps, notifications and the accessibility service.
+3. Download the speech and cleanup models in the app. They take a few GB of storage, and the loaded models use a few GB of memory.
+
+## 🛠️ Build
+
+Requires JDK 17+ and the Android SDK with API 37.
 
 ```bash
 cd android
+./gradlew testDebugUnitTest
 ./gradlew assembleRelease -x lintVitalRelease
 ```
 
-See the [Android README](android/README.md) for detailed build instructions, permissions, and architecture.
+Architecture, permissions and tests are in the [Android README](android/README.md). Releasing and signing are in [docs/SIGNING.md](docs/SIGNING.md).
 
-## Architecture
+The `mac/` folder is upstream's macOS app, kept unchanged so upstream changes still merge. SirSay does not release it: for macOS, see [upstream](https://github.com/gafiatulin/parakeet-flow).
 
-Both platforms share the same pipeline:
+## 🙏 Credits and license
 
-```
-Audio capture -> ASR -> Filler filter -> Dictionary correction -> LLM cleanup -> Text insertion
-                         (optional)         (optional)             (optional)
-```
+- [ParakeetFlow](https://github.com/gafiatulin/parakeet-flow) by Victor Gafiatulin, the project this is forked from
+- [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx) and [NVIDIA Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) for speech recognition
+- [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) and [Gemma](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm) for cleanup
 
-| Component | macOS | Android |
-|---|---|---|
-| ASR | Apple Speech, Parakeet v2/Ultra, Bark 3.0, Qwen3-ASR 0.6B, Nemotron 3.5 Streaming | Sherpa-ONNX Parakeet v2/v3, SenseVoice Small |
-| VAD | Silero VAD via FluidAudio | Silero VAD via Sherpa-ONNX + energy fallback |
-| LLM | Apple FoundationModels / MLX (Qwen3.5-0.8B cleanup default) | LiteRT-LM Gemma 4 E2B |
-| Trigger | Hotkey (Option hold/release) | Floating bubble (tap/hold) |
-| Text insertion | Clipboard + Cmd+V | AccessibilityService |
-| Context | AXUIElement + NSWorkspace | AccessibilityService |
-
-## License
-
-MIT
+[MIT](LICENSE), copyright Victor Gafiatulin.
