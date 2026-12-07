@@ -12,8 +12,12 @@ class FillerWordFilterTest {
     }
 
     @Test
-    fun `removes multi-word fillers`() {
-        assertEquals("I was thinking", FillerWordFilter.filter("you know I was kind of thinking"))
+    fun `keeps words that can carry meaning`() {
+        listOf(
+            "I like it",
+            "You know I was kind of thinking",
+            "So well, that is actually right"
+        ).forEach { assertEquals(it, FillerWordFilter.filter(it)) }
     }
 
     @Test
@@ -28,7 +32,7 @@ class FillerWordFilterTest {
 
     @Test
     fun `is case insensitive`() {
-        assertEquals("I think this is great", FillerWordFilter.filter("UM I think UH this is LIKE great"))
+        assertEquals("I think this is great", FillerWordFilter.filter("UM I think UH this is ERM great"))
     }
 
     @Test
@@ -68,10 +72,10 @@ class FillerWordFilterTest {
 
     @Test
     fun `filler before an end mark or alone in a sentence`() {
-        assertEquals("I think.", FillerWordFilter.filter("I think, you know."))
-        assertEquals("It works?", FillerWordFilter.filter("It works, right?"))
+        assertEquals("I think.", FillerWordFilter.filter("I think, um."))
+        assertEquals("It works?", FillerWordFilter.filter("It works, ah?"))
         assertEquals("Hello. Bye.", FillerWordFilter.filter("Hello. Um. Bye."))
-        assertEquals("Right.", FillerWordFilter.filter("Right."))
+        assertEquals("Um.", FillerWordFilter.filter("Um."))
         assertEquals("iPhone died", FillerWordFilter.filter("Um, iPhone died"))
     }
 
@@ -83,7 +87,7 @@ class FillerWordFilterTest {
 
     @Test
     fun `a capital filler elsewhere does not capitalize after an abbreviation`() {
-        assertEquals("Use e.g. adb. The tool", FillerWordFilter.filter("Use e.g. um adb. I mean the tool"))
+        assertEquals("Use e.g. adb. The tool", FillerWordFilter.filter("Use e.g. um adb. Um the tool"))
     }
 
     @Test
@@ -93,7 +97,7 @@ class FillerWordFilterTest {
 
     @Test
     fun `handles multiple fillers in sequence`() {
-        val result = FillerWordFilter.filter("so like basically I was thinking")
+        val result = FillerWordFilter.filter("um uh erm I was thinking")
         assertEquals("I was thinking", result)
     }
 }

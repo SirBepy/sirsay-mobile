@@ -36,7 +36,7 @@ class PromptBuilder @Inject constructor() {
             appendLine()
             appendLine("Rules:")
             appendLine("- Fix punctuation and capitalization")
-            appendLine("- Remove filler words (um, uh, like, you know) and stutters")
+            appendLine("- Remove stutters and filler words (um, uh; like and you know only where they add no meaning)")
             appendLine("- If the speaker corrects themselves (\"4, no, 5\"), keep only the final version")
             appendLine("- If the speaker numbers items (first, second, third or number one), format a numbered list")
             appendLine(

@@ -21,6 +21,11 @@ configurations.configureEach {
     }
 }
 
+// The tests read the cleanup cases shared with the desktop app, so editing them must rerun the tests.
+tasks.withType<Test>().configureEach {
+    inputs.file(rootProject.file("../docs/cleanup-cases.json"))
+}
+
 android {
     namespace = "com.github.gafiatulin.parakeetflow"
     compileSdk = 37

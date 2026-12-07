@@ -9,6 +9,7 @@ import com.github.gafiatulin.parakeetflow.audio.SpeechActivityDetector
 import com.github.gafiatulin.parakeetflow.context.ContextReader
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
 import com.github.gafiatulin.parakeetflow.core.model.TranscriptionRecord
+import com.github.gafiatulin.parakeetflow.core.util.CustomWords
 import com.github.gafiatulin.parakeetflow.core.util.FillerWordFilter
 import com.github.gafiatulin.parakeetflow.export.TranscriptExporter
 import com.github.gafiatulin.parakeetflow.feedback.FeedbackManager
@@ -268,7 +269,7 @@ class DictationOrchestrator @Inject constructor(
                 }
                 val asrMillis = System.currentTimeMillis() - processingStart
                 pipelineLog.add("chunks=${transcript.chunkSizes} doneAtStop=$doneAtStop asrDir=${modelManager.getAsrModelDir().name}")
-                val rawText = transcript.text
+                val rawText = CustomWords.apply(transcript.text)
                 if (rawText.isBlank()) {
                     pipelineLog.add("end: empty transcription")
                     serviceBridge.updatePhase(AppPhase.IDLE)

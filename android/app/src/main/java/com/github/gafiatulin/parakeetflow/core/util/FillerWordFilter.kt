@@ -2,8 +2,10 @@ package com.github.gafiatulin.parakeetflow.core.util
 
 object FillerWordFilter {
 
+    // Only sounds that are never words. "like", "so" or "actually" often carry meaning,
+    // so the cleanup model judges those in context.
     private val FILLER_PATTERN = Regex(
-        """\b(uh|um|erm|ah|er|like|you know|I mean|sort of|kind of|basically|actually|literally|right|so|well|okay so)\b""",
+        """\b(uh|um|erm|ah|er)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -54,7 +56,7 @@ object FillerWordFilter {
         var result = REPEATED_WORD_PATTERN.replace(cased, "$1")
         result = result.replace(Regex("""\s{2,}"""), " ").trim()
         result = result.replace(Regex("""\s+([.,!?;:])(?=\s|$)"""), "$1")
-        // An utterance made only of fillers ("Right.") is an answer, not noise.
+        // An utterance made only of fillers ("Um.") is an answer, not noise.
         return if (result.any { it.isLetterOrDigit() }) result else text
     }
 }
