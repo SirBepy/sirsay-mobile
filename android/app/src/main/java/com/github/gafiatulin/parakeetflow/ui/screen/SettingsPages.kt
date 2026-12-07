@@ -28,13 +28,12 @@ import com.github.gafiatulin.parakeetflow.viewmodel.AppViewModel
 import com.github.gafiatulin.parakeetflow.viewmodel.SettingsViewModel
 import kotlinx.coroutines.launch
 
-/** Top bar with back, plus a scrolling body. [header] stays put above the scroll. */
+/** Top bar with back, plus a scrolling body. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsPage(
-    group: SettingsGroup,
+    title: String,
     onBack: () -> Unit,
-    header: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
     Scaffold(
@@ -42,7 +41,7 @@ internal fun SettingsPage(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
-                title = { Text(group.title) },
+                title = { Text(title) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -51,15 +50,13 @@ internal fun SettingsPage(
             )
         }
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            header()
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState()),
-                content = content
-            )
-        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState()),
+            content = content
+        )
     }
 }
 
@@ -92,7 +89,7 @@ fun ModelsSettingsPage(onBack: () -> Unit, appViewModel: AppViewModel) {
     val llmStatus by appViewModel.llmStatus.collectAsState()
     val selectedAsrModel by appViewModel.selectedAsrModel.collectAsState()
 
-    SettingsPage(SettingsGroup.MODELS, onBack) {
+    SettingsPage(SettingsGroup.MODELS.title, onBack) {
         Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("Speech Recognition", style = MaterialTheme.typography.titleMedium)
@@ -184,7 +181,7 @@ fun ProcessingSettingsPage(
     val llmReady = llmStatus is ModelStatus.Ready
     fun reload() = context.sendToDictationService(DictationService.ACTION_RELOAD)
 
-    SettingsPage(SettingsGroup.PROCESSING, onBack) {
+    SettingsPage(SettingsGroup.PROCESSING.title, onBack) {
         SwitchItem(
             title = "LLM Post-Processing",
             description = if (llmReady) "Clean up grammar and punctuation with AI"
@@ -248,7 +245,7 @@ fun ExportSettingsPage(onBack: () -> Unit, settingsViewModel: SettingsViewModel)
         }
     }
 
-    SettingsPage(SettingsGroup.EXPORT, onBack) {
+    SettingsPage(SettingsGroup.EXPORT.title, onBack) {
         SwitchItem(
             title = "Save transcripts as Markdown",
             description = "Write a .md file to a folder you choose",
@@ -326,7 +323,7 @@ fun ExportSettingsPage(onBack: () -> Unit, settingsViewModel: SettingsViewModel)
 fun FeedbackSettingsPage(onBack: () -> Unit, settingsViewModel: SettingsViewModel) {
     val settings by settingsViewModel.settings.collectAsState()
 
-    SettingsPage(SettingsGroup.FEEDBACK, onBack) {
+    SettingsPage(SettingsGroup.FEEDBACK.title, onBack) {
         SwitchItem(
             title = "Haptic Feedback",
             description = null,
@@ -349,7 +346,7 @@ fun AboutSettingsPage(onBack: () -> Unit) {
     var updateAvailable by remember { mutableStateOf<UpdateChecker.AvailableUpdate?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
 
-    SettingsPage(SettingsGroup.ABOUT, onBack) {
+    SettingsPage(SettingsGroup.ABOUT.title, onBack) {
         ListItem(
             headlineContent = { Text("Version") },
             supportingContent = { Text(BuildConfig.VERSION_NAME) }

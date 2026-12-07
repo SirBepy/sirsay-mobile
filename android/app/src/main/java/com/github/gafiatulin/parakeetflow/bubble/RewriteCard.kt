@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -53,19 +54,22 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.util.lerp
+import com.github.gafiatulin.parakeetflow.core.model.BubbleColors
 import com.github.gafiatulin.parakeetflow.ui.theme.ParakeetFlowTheme
-import com.github.gafiatulin.parakeetflow.ui.theme.ProcessingAmber
-import com.github.gafiatulin.parakeetflow.ui.theme.SirIndigo
 
 private const val MORPH_MS = 320
 private const val FADE_MS = 160
 private const val WORD_FADE_MS = 200
 private const val WORD_STAGGER_MS = 40
 private const val MAX_STAGGER_MS = 600
-private val OnAmber = Color(0xFF2B1D00)
+private val OnLight = Color(0xFF2B1D00)
+
+/** Text colour that stays readable on any card colour the user picks. */
+internal fun onColor(background: Color): Color =
+    if (background.luminance() > 0.4f) OnLight else Color.White
 
 /**
- * The bubble grown into a card. It starts as the amber processing circle, turns indigo when
+ * The bubble grown into a card. It starts in the transcribing colour, takes the words colour when
  * [words] arrive and shrinks back to the idle bubble once [visibility] targets false.
  * [onRight] and [growsUp] pick the corner that stays on the bubble.
  */
@@ -74,7 +78,7 @@ fun RewriteCard(
     visibility: MutableTransitionState<Boolean>,
     words: String?,
     bubbleSizeDp: Int,
-    idleColor: Color,
+    colors: BubbleColors,
     onRight: Boolean,
     growsUp: Boolean,
     onUseMine: () -> Unit
@@ -87,17 +91,14 @@ fun RewriteCard(
         ) { if (it) 1f else 0f }
 
         val leaving = !visibility.targetState
+        val cardColor = Color(if (words == null) colors.transcribing else colors.words)
         val background by animateColorAsState(
-            targetValue = when {
-                leaving -> idleColor
-                words == null -> ProcessingAmber
-                else -> SirIndigo
-            },
+            targetValue = if (leaving) Color(colors.idle) else cardColor,
             animationSpec = tween(MORPH_MS),
             label = "background"
         )
         val foreground by animateColorAsState(
-            targetValue = if (words == null && !leaving) OnAmber else Color.White,
+            targetValue = if (leaving) Color.White else onColor(cardColor),
             animationSpec = tween(MORPH_MS),
             label = "foreground"
         )
@@ -166,8 +167,8 @@ fun RewriteCard(
                         Button(
                             onClick = onUseMine,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = SirIndigo
+                                containerColor = onColor(cardColor),
+                                contentColor = cardColor
                             )
                         ) { Text("Use mine") }
                     }

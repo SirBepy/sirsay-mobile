@@ -22,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ComposeView
@@ -38,6 +37,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
+import com.github.gafiatulin.parakeetflow.core.model.BubbleColors
 import com.github.gafiatulin.parakeetflow.core.model.BubblePosition
 import javax.inject.Inject
 import kotlinx.coroutines.flow.StateFlow
@@ -92,7 +92,7 @@ class BubbleOverlayManager @Inject constructor() {
     private var screenHeight = 0
     private var bubbleSizePx = 0
     private var bubbleSizeDp = 0
-    private var bubbleColorArgb = 0
+    private lateinit var bubbleColors: BubbleColors
     private var dismissRadiusPx = 0
 
     // Current position (Gravity.TOP | Gravity.LEFT coordinates)
@@ -115,7 +115,7 @@ class BubbleOverlayManager @Inject constructor() {
         context: Context,
         initialPosition: BubblePosition,
         bubbleSizeDp: Int,
-        bubbleColorArgb: Int,
+        colors: BubbleColors,
         bubbleOpacity: Float,
         controlsBeside: Boolean,
         onTap: () -> Unit,
@@ -141,7 +141,7 @@ class BubbleOverlayManager @Inject constructor() {
         density = context.resources.displayMetrics.density
         this.controlsBeside = controlsBeside
         this.bubbleSizeDp = bubbleSizeDp
-        this.bubbleColorArgb = bubbleColorArgb
+        this.bubbleColors = colors
         controlsInsetPx = (BUBBLE_CONTROLS_INSET_DP * density).toInt()
         val containerDp = bubbleSizeDp + BUBBLE_PADDING_DP * 2
         bubbleSizePx = (containerDp * density).toInt()
@@ -195,7 +195,7 @@ class BubbleOverlayManager @Inject constructor() {
                     phase = phase.value,
                     dismissProgress = dismissProgress.floatValue,
                     bubbleSizeDp = bubbleSizeDp,
-                    bubbleColorArgb = bubbleColorArgb,
+                    colors = colors,
                     bubbleOpacity = bubbleOpacity,
                     controlsBeside = controlsBeside,
                     onRightEdge = onRightEdge.value,
@@ -432,7 +432,7 @@ class BubbleOverlayManager @Inject constructor() {
             else -> Alignment.TopStart
         }
         val sizeDp = bubbleSizeDp
-        val idleColor = Color(bubbleColorArgb)
+        val colors = bubbleColors
 
         val view = ComposeView(context)
         val window = CardWindow(view, owner)
@@ -446,7 +446,7 @@ class BubbleOverlayManager @Inject constructor() {
                     contentAlignment = corner
                 ) {
                     RewriteCard(
-                        window.visibility, text, sizeDp, idleColor,
+                        window.visibility, text, sizeDp, colors,
                         placement.onRight, placement.growsUp, onUseMine
                     )
                 }

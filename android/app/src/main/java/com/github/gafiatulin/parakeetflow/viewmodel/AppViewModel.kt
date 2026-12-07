@@ -20,6 +20,7 @@ class AppViewModel @Inject constructor(
 ) : ViewModel() {
 
     val phase: StateFlow<AppPhase> = serviceBridge.phase
+    val serviceRunning: StateFlow<Boolean> = serviceBridge.running
     val asrStatus: StateFlow<ModelStatus> = modelManager.asrStatus
     val llmStatus: StateFlow<ModelStatus> = modelManager.llmStatus
     val selectedAsrModel: StateFlow<AsrModel> = modelManager.selectedAsrModel

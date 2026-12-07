@@ -56,6 +56,18 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesDataStore.setBubbleColor(color) }
     }
 
+    fun setRecordingColor(color: Int) {
+        viewModelScope.launch { preferencesDataStore.setRecordingColor(color) }
+    }
+
+    fun setTranscribingColor(color: Int) {
+        viewModelScope.launch { preferencesDataStore.setTranscribingColor(color) }
+    }
+
+    fun setWordsColor(color: Int) {
+        viewModelScope.launch { preferencesDataStore.setWordsColor(color) }
+    }
+
     fun setBubbleOpacity(opacity: Float) {
         viewModelScope.launch { preferencesDataStore.setBubbleOpacity(opacity) }
     }

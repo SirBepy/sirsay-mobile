@@ -7,55 +7,84 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class HistoryRepository @Inject constructor(
-    @param:ApplicationContext private val context: Context
-) {
+class HistoryRepository internal constructor(private val file: File) {
+
+    @Inject
+    constructor(@ApplicationContext context: Context) : this(File(context.filesDir, FILE_NAME))
+
     companion object {
         private const val TAG = "HistoryRepository"
         private const val FILE_NAME = "history.json"
-        private const val MAX_RECORDS = 25
+        private const val MAX_RECORDS = 500  // enough for the "today" totals
     }
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val file: File get() = File(context.filesDir, FILE_NAME)
 
     private val _records = MutableStateFlow<List<TranscriptionRecord>>(emptyList())
     val records: StateFlow<List<TranscriptionRecord>> = _records
 
-    suspend fun load() = withContext(Dispatchers.IO) {
+    // The screen and the service both read and write the one file.
+    private val mutex = Mutex()
+    private var loaded = false
+
+    suspend fun load() = locked { read() }
+
+    suspend fun add(record: TranscriptionRecord) = locked {
+        // The service can dictate before any screen has read the file.
+        if (!loaded) read()
+        val updated = (listOf(record) + _records.value).take(MAX_RECORDS)
+        _records.value = updated
+        // An unreadable file is left alone rather than replaced by one record.
+        if (loaded) save(updated)
+    }
+
+    suspend fun clear() = locked {
+        _records.value = emptyList()
+        file.delete()
+        loaded = true
+    }
+
+    private suspend fun locked(block: () -> Unit) =
+        withContext(Dispatchers.IO) { mutex.withLock { block() } }
+
+    private fun read() {
         try {
-            if (file.exists()) {
-                val data = file.readText()
-                _records.value = json.decodeFromString<List<TranscriptionRecord>>(data)
+            val data = if (file.exists()) file.readText() else null
+            if (data != null) {
+                try {
+                    _records.value = json.decodeFromString<List<TranscriptionRecord>>(data)
+                } catch (e: IllegalArgumentException) {
+                    // Corrupt: keep it for recovery and start a new one.
+                    file.copyTo(File(file.path + ".bad"), overwrite = true)
+                    file.delete()
+                }
             }
-        } catch (e: Exception) {
+            loaded = true
+        } catch (e: IOException) {
             Log.e(TAG, "Failed to load history", e)
         }
     }
 
-    suspend fun add(record: TranscriptionRecord) = withContext(Dispatchers.IO) {
-        val updated = (listOf(record) + _records.value).take(MAX_RECORDS)
-        _records.value = updated
-        save(updated)
-    }
-
-    suspend fun clear() = withContext(Dispatchers.IO) {
-        _records.value = emptyList()
-        file.delete()
-    }
-
     private fun save(records: List<TranscriptionRecord>) {
         try {
-            file.writeText(json.encodeToString(records))
-        } catch (e: Exception) {
+            // Written aside first, so a killed process cannot leave half a file.
+            val temp = File(file.path + ".tmp")
+            temp.writeText(json.encodeToString(records))
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: IOException) {
             Log.e(TAG, "Failed to save history", e)
         }
     }

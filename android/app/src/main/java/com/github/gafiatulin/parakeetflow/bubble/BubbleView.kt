@@ -36,8 +36,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
-import com.github.gafiatulin.parakeetflow.ui.theme.ProcessingAmber
-import com.github.gafiatulin.parakeetflow.ui.theme.RecordingRed
+import com.github.gafiatulin.parakeetflow.core.model.BubbleColors
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -62,7 +61,7 @@ fun BubbleView(
     phase: AppPhase,
     dismissProgress: Float,
     bubbleSizeDp: Int,
-    bubbleColorArgb: Int,
+    colors: BubbleColors,
     bubbleOpacity: Float,
     controlsBeside: Boolean,
     onRightEdge: Boolean,
@@ -82,7 +81,7 @@ fun BubbleView(
             phase = phase,
             dismissProgress = dismissProgress,
             bubbleSizeDp = bubbleSizeDp,
-            bubbleColorArgb = bubbleColorArgb,
+            colors = colors,
             bubbleOpacity = bubbleOpacity,
             onTap = onTap,
             onHoldStart = onHoldStart,
@@ -126,12 +125,12 @@ fun BubbleView(
 }
 
 /** Idle and inserting share the user's colour; only the busy states stand out. */
-internal fun bubbleColorFor(phase: AppPhase, idle: Color, error: Color): Color = when (phase) {
-    AppPhase.RECORDING -> RecordingRed
+internal fun bubbleColorFor(phase: AppPhase, colors: BubbleColors, error: Color): Color = when (phase) {
+    AppPhase.RECORDING -> Color(colors.recording)
     AppPhase.PAUSED -> Color(0xFF757575)
-    AppPhase.PROCESSING -> ProcessingAmber
+    AppPhase.PROCESSING -> Color(colors.transcribing)
     AppPhase.ERROR -> error
-    AppPhase.IDLE, AppPhase.INSERTING -> idle
+    AppPhase.IDLE, AppPhase.INSERTING -> Color(colors.idle)
 }
 
 /** The look of the circle, shared with the preview in Settings. */
@@ -147,7 +146,7 @@ private fun DictationBubble(
     phase: AppPhase,
     dismissProgress: Float,
     bubbleSizeDp: Int,
-    bubbleColorArgb: Int,
+    colors: BubbleColors,
     bubbleOpacity: Float,
     onTap: () -> Unit,
     onHoldStart: () -> Unit,
@@ -157,7 +156,7 @@ private fun DictationBubble(
     onDragEnd: () -> Unit
 ) {
     val bgColor by animateColorAsState(
-        targetValue = bubbleColorFor(phase, Color(bubbleColorArgb), MaterialTheme.colorScheme.error),
+        targetValue = bubbleColorFor(phase, colors, MaterialTheme.colorScheme.error),
         label = "bubbleColor"
     )
 

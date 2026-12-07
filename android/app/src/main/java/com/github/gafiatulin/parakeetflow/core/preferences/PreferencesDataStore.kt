@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.github.gafiatulin.parakeetflow.core.model.BubblePosition
 import com.github.gafiatulin.parakeetflow.core.model.DEFAULT_BUBBLE_COLOR
+import com.github.gafiatulin.parakeetflow.core.model.DEFAULT_RECORDING_COLOR
+import com.github.gafiatulin.parakeetflow.core.model.DEFAULT_TRANSCRIBING_COLOR
 import com.github.gafiatulin.parakeetflow.core.model.MdContentMode
 import com.github.gafiatulin.parakeetflow.core.model.UserSettings
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -40,6 +42,9 @@ class PreferencesDataStore @Inject constructor(
         val BUBBLE_SIZE_DP = intPreferencesKey("bubble_size_dp")
         val BUBBLE_COLOR = intPreferencesKey("bubble_color")
         val BUBBLE_OPACITY = floatPreferencesKey("bubble_opacity")
+        val RECORDING_COLOR = intPreferencesKey("recording_color")
+        val TRANSCRIBING_COLOR = intPreferencesKey("transcribing_color")
+        val WORDS_COLOR = intPreferencesKey("words_color")
         val BUBBLE_CONTROLS_BESIDE = booleanPreferencesKey("bubble_controls_beside")
         val MD_EXPORT_ENABLED = booleanPreferencesKey("md_export_enabled")
         val EXPORT_FOLDER_URI = stringPreferencesKey("export_folder_uri")
@@ -67,6 +72,9 @@ class PreferencesDataStore @Inject constructor(
             bubbleSizeDp = prefs[Keys.BUBBLE_SIZE_DP] ?: 64,
             bubbleColor = prefs[Keys.BUBBLE_COLOR] ?: DEFAULT_BUBBLE_COLOR,
             bubbleOpacity = prefs[Keys.BUBBLE_OPACITY] ?: 1f,
+            recordingColor = prefs[Keys.RECORDING_COLOR] ?: DEFAULT_RECORDING_COLOR,
+            transcribingColor = prefs[Keys.TRANSCRIBING_COLOR] ?: DEFAULT_TRANSCRIBING_COLOR,
+            wordsColor = prefs[Keys.WORDS_COLOR] ?: DEFAULT_BUBBLE_COLOR,
             bubbleControlsBeside = prefs[Keys.BUBBLE_CONTROLS_BESIDE] ?: true,
             mdExportEnabled = prefs[Keys.MD_EXPORT_ENABLED] ?: false,
             exportFolderUri = prefs[Keys.EXPORT_FOLDER_URI] ?: "",
@@ -128,6 +136,18 @@ class PreferencesDataStore @Inject constructor(
 
     suspend fun setBubbleColor(color: Int) {
         context.dataStore.edit { it[Keys.BUBBLE_COLOR] = color }
+    }
+
+    suspend fun setRecordingColor(color: Int) {
+        context.dataStore.edit { it[Keys.RECORDING_COLOR] = color }
+    }
+
+    suspend fun setTranscribingColor(color: Int) {
+        context.dataStore.edit { it[Keys.TRANSCRIBING_COLOR] = color }
+    }
+
+    suspend fun setWordsColor(color: Int) {
+        context.dataStore.edit { it[Keys.WORDS_COLOR] = color }
     }
 
     suspend fun setBubbleOpacity(opacity: Float) {

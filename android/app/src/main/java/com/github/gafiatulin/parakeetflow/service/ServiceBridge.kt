@@ -45,6 +45,15 @@ class ServiceBridge @Inject constructor() {
         _phase.value = phase
     }
 
+    private val _running = MutableStateFlow(false)
+
+    /** Whether [DictationService] is started, so the app can show it. */
+    val running: StateFlow<Boolean> = _running
+
+    fun updateRunning(running: Boolean) {
+        _running.value = running
+    }
+
     private val _rewritePreview = MutableStateFlow<RewritePreview?>(null)
     val rewritePreview: StateFlow<RewritePreview?> = _rewritePreview
 

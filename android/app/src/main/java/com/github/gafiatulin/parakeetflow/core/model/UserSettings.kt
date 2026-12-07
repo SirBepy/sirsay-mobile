@@ -15,6 +15,9 @@ data class UserSettings(
     val bubbleSizeDp: Int = 64,
     val bubbleColor: Int = DEFAULT_BUBBLE_COLOR,
     val bubbleOpacity: Float = 1f,
+    val recordingColor: Int = DEFAULT_RECORDING_COLOR,
+    val transcribingColor: Int = DEFAULT_TRANSCRIBING_COLOR,
+    val wordsColor: Int = DEFAULT_BUBBLE_COLOR,
     // While recording, show pause/cancel beside the bubble on the inward side
     // instead of below it.
     val bubbleControlsBeside: Boolean = true,
@@ -25,7 +28,13 @@ data class UserSettings(
     val mdFrontmatter: Boolean = true,
     val audioExportEnabled: Boolean = false,
     val audioFolderUri: String = ""
-)
+) {
+    val bubbleColors: BubbleColors
+        get() = BubbleColors(bubbleColor, recordingColor, transcribingColor, wordsColor)
+}
+
+/** One packed ARGB colour per moment of a dictation. */
+data class BubbleColors(val idle: Int, val recording: Int, val transcribing: Int, val words: Int)
 
 /** Which text a saved Markdown transcript should contain. */
 enum class MdContentMode {
@@ -36,5 +45,7 @@ enum class MdContentMode {
 
 /** Default idle bubble color (SirIndigo, 0xFF4F46E5) as a packed ARGB int. */
 const val DEFAULT_BUBBLE_COLOR: Int = 0xFF4F46E5.toInt()
+const val DEFAULT_RECORDING_COLOR: Int = 0xFFF44336.toInt()
+const val DEFAULT_TRANSCRIBING_COLOR: Int = 0xFFFFC107.toInt()
 
 data class BubblePosition(val x: Int, val y: Int)

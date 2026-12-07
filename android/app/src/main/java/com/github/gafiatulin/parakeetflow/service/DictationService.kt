@@ -30,6 +30,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Reload and refresh only update a service that is already running. */
+internal fun startsListening(action: String?, running: Boolean) =
+    running || (action != DictationService.ACTION_RELOAD && action != DictationService.ACTION_REFRESH_BUBBLE)
+
 @AndroidEntryPoint
 class DictationService : Service() {
 
@@ -63,8 +67,16 @@ class DictationService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Editing a setting while stopped must not switch listening on. Both actions arrive
+        // through startService, so no foreground notification is owed for them.
+        if (!startsListening(intent?.action, serviceBridge.running.value)) {
+            serviceScope.cancel() // before the phase collector can post a notification
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         // Always ensure foreground notification is up to satisfy the system
         startForegroundWithNotification()
+        serviceBridge.updateRunning(intent?.action != ACTION_STOP)
 
         when (intent?.action) {
             ACTION_START -> {
@@ -132,7 +144,7 @@ class DictationService : Service() {
                 context = this@DictationService,
                 initialPosition = settings.bubblePosition,
                 bubbleSizeDp = settings.bubbleSizeDp,
-                bubbleColorArgb = settings.bubbleColor,
+                colors = settings.bubbleColors,
                 bubbleOpacity = settings.bubbleOpacity,
                 controlsBeside = settings.bubbleControlsBeside,
                 onTap = { orchestrator.toggleRecording() },
@@ -322,6 +334,7 @@ class DictationService : Service() {
 
     override fun onDestroy() {
         Log.i(TAG, "DictationService destroyed")
+        serviceBridge.updateRunning(false)
         bubbleOverlayManager.dismiss()
         serviceScope.cancel()
         orchestrator.release()
