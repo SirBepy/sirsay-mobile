@@ -115,7 +115,7 @@ dependencies {
     implementation("androidx.hilt:hilt-navigation-compose:1.4.0")
 
     // DataStore
-    implementation("androidx.datastore:datastore-preferences:1.2.1")
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
 
     // LiteRT-LM
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
