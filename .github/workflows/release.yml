@@ -13,112 +13,13 @@ permissions:
   contents: write
 
 jobs:
-  build-mac:
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Create self-signed certificate
-        run: |
-          KEYCHAIN_PATH=$RUNNER_TEMP/signing.keychain-db
-          security create-keychain -p "build" $KEYCHAIN_PATH
-          security set-keychain-settings $KEYCHAIN_PATH
-          security unlock-keychain -p "build" $KEYCHAIN_PATH
-          security list-keychains -d user -s $KEYCHAIN_PATH $(security list-keychains -d user | tr -d '"')
-          security default-keychain -s $KEYCHAIN_PATH
-
-          cat > codesign.cnf <<CNFEOF
-          [req]
-          distinguished_name = req_dn
-          [req_dn]
-          [v3_cs]
-          keyUsage = critical, digitalSignature
-          extendedKeyUsage = codeSigning
-          CNFEOF
-          openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem \
-            -days 1 -nodes -subj "/CN=ParakeetFlow Self-Signed" \
-            -extensions v3_cs -config codesign.cnf
-          openssl pkcs12 -export -out cert.p12 -inkey key.pem -in cert.pem \
-            -password pass:build -legacy
-
-          security import cert.p12 -k $KEYCHAIN_PATH -P build \
-            -T /usr/bin/codesign -T /usr/bin/security
-          sudo security add-trusted-cert -d -r trustRoot \
-            -k $KEYCHAIN_PATH cert.pem
-          security set-key-partition-list -S apple-tool:,apple: \
-            -s -k "build" $KEYCHAIN_PATH
-
-          security find-identity -v -p codesigning $KEYCHAIN_PATH
-
-          rm -f key.pem cert.pem cert.p12 codesign.cnf
-
-          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
-
-      - name: Cache SPM dependencies
-        uses: actions/cache@v6
-        with:
-          path: mac/DerivedData/SourcePackages
-          key: spm-${{ runner.os }}-${{ hashFiles('mac/Package.swift', 'mac/Package.resolved', 'mac/project.yml') }}
-          restore-keys: spm-${{ runner.os }}-
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Generate Xcode project
-        working-directory: mac
-        run: xcodegen generate
-
-      - name: Build release
-        working-directory: mac
-        run: >
-          xcodebuild build -scheme ParakeetFlow -configuration Release
-          -clonedSourcePackagesDirPath DerivedData/SourcePackages
-          -derivedDataPath build
-          -skipPackagePluginValidation -skipMacroValidation
-          CODE_SIGN_STYLE=Manual
-          CODE_SIGN_IDENTITY="ParakeetFlow Self-Signed"
-          OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN_PATH"
-          -quiet
-
-      - name: Run tests
-        working-directory: mac
-        run: >
-          xcodebuild test -scheme ParakeetFlow -configuration Debug
-          -clonedSourcePackagesDirPath DerivedData/SourcePackages
-          -skipPackagePluginValidation -skipMacroValidation
-          -quiet
-
-      - name: Create DMG
-        run: |
-          APP_PATH="mac/build/Build/Products/Release/ParakeetFlow.app"
-          DMG_NAME="ParakeetFlow-${GITHUB_REF_NAME}.dmg"
-
-          mkdir -p dmg-staging
-          cp -R "$APP_PATH" dmg-staging/
-          ln -s /Applications dmg-staging/Applications
-
-          hdiutil create -volname "ParakeetFlow" \
-            -srcfolder dmg-staging \
-            -ov -format UDZO \
-            "$DMG_NAME"
-
-          echo "DMG_NAME=$DMG_NAME" >> "$GITHUB_ENV"
-
-      - name: Upload DMG
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-dmg
-          path: ${{ env.DMG_NAME }}
-
-      - name: Clean up keychain
-        if: always()
-        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db"
-
-  build-android:
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
+      # No throwaway key fallback: Android refuses to install an APK signed with
+      # a different key over the installed app. See docs/SIGNING.md.
       - name: Set up signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -127,39 +28,19 @@ jobs:
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           KEYSTORE_TYPE: ${{ vars.RELEASE_KEYSTORE_TYPE }}
         run: |
-          KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
-
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            # Persistent keystore from repository secrets. Every release shares
-            # one signature, so new APKs install over old ones. See docs/SIGNING.md.
-            echo "Using persistent keystore from repository secrets"
-            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
-            echo "RELEASE_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-            echo "RELEASE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-          else
-            # Fallback: ephemeral keystore. Each release is signed with a fresh
-            # key, so updates require uninstalling the previous version first.
-            echo "No RELEASE_KEYSTORE_BASE64 secret set — generating an ephemeral keystore"
-            GEN_PASSWORD="$(openssl rand -base64 32)"
-            keytool -genkeypair \
-              -alias release \
-              -keyalg RSA -keysize 2048 \
-              -validity 10000 \
-              -keystore "$KEYSTORE_PATH" \
-              -storepass "$GEN_PASSWORD" \
-              -keypass "$GEN_PASSWORD" \
-              -dname "CN=ParakeetFlow, O=ParakeetFlow"
-            echo "RELEASE_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-            echo "RELEASE_KEYSTORE_PASSWORD=$GEN_PASSWORD" >> "$GITHUB_ENV"
-            echo "RELEASE_KEY_ALIAS=release" >> "$GITHUB_ENV"
-            echo "RELEASE_KEY_PASSWORD=$GEN_PASSWORD" >> "$GITHUB_ENV"
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::RELEASE_KEYSTORE_BASE64 is not set. See docs/SIGNING.md."
+            exit 1
           fi
-
-          # PKCS12 is the modern keytool default; set the RELEASE_KEYSTORE_TYPE
-          # repository variable to JKS for an older keystore.
-          echo "RELEASE_KEYSTORE_TYPE=${KEYSTORE_TYPE:-PKCS12}" >> "$GITHUB_ENV"
+          KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+          {
+            echo "RELEASE_KEYSTORE=$KEYSTORE_PATH"
+            echo "RELEASE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "RELEASE_KEY_ALIAS=$KEY_ALIAS"
+            echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
+            echo "RELEASE_KEYSTORE_TYPE=${KEYSTORE_TYPE:-PKCS12}"
+          } >> "$GITHUB_ENV"
 
       - name: Compute version
         run: |
@@ -189,33 +70,11 @@ jobs:
         working-directory: android
         run: ./gradlew assembleRelease -x lintVitalRelease
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: android-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
-
-  publish:
-    needs: [build-mac, build-android]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download DMG
-        uses: actions/download-artifact@v8
-        with:
-          name: macos-dmg
-
-      - name: Download APK
-        uses: actions/download-artifact@v8
-        with:
-          name: android-apk
-
       - name: Rename APK
-        run: mv app-release.apk ParakeetFlow-${GITHUB_REF_NAME}.apk
+        run: mv android/app/build/outputs/apk/release/app-release.apk "SirSay-${GITHUB_REF_NAME}.apk"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          files: |
-            ParakeetFlow-*.dmg
-            ParakeetFlow-*.apk
+          files: SirSay-*.apk
           generate_release_notes: true

@@ -1,4 +1,4 @@
-# ParakeetFlow Android
+# SirSay Android
 
 On-device voice dictation for Android. Tap or hold the floating bubble to transcribe speech and insert text into any app via AccessibilityService. Drag it anywhere on screen, including over the status bar. While recording, pause/resume or cancel from the bubble. Bubble size, color, opacity, and control placement are configurable in Settings. Optional LLM post-processing cleans up grammar and punctuation. Silent captures are filtered by a bundled Silero VAD, and long captures are split into VAD speech segments for chunked transcription. History shows per-run ASR/LLM/total latency and RTF, and finished transcripts can be exported as Markdown (with optional WAV) to a user-selected folder. Settings includes a GitHub-release update check.
 
@@ -59,7 +59,7 @@ Pre-built Sherpa-ONNX v1.12.28 (arm64-v8a only):
 
 ## Build
 
-Requires JDK 17+ and Android SDK with API 36.
+Requires JDK 17+ and Android SDK with API 37.
 
 ```bash
 ./gradlew assembleRelease -x lintVitalRelease
@@ -69,20 +69,19 @@ Release APK: `app/build/outputs/apk/release/app-release.apk`
 
 ### Releases
 
-Tag pushes (`v*`) build and publish a signed APK from GitHub Actions. To make
-new APKs install over older versions, configure a persistent signing keystore
-once — see [docs/SIGNING.md](../docs/SIGNING.md). Without it, the workflow builds
-with a temporary key and Android requires uninstalling the previous APK first.
+Tag pushes (`v*`) build and publish a signed APK from GitHub Actions. The
+workflow needs the signing keystore as repository secrets and fails without it,
+see [docs/SIGNING.md](../docs/SIGNING.md).
 
 ### Key Build Config
 
 | Component | Version |
 |---|---|
-| AGP | 9.1.0 (built-in Kotlin) |
-| Kotlin | 2.3.10 |
+| AGP | 9.2.1 (built-in Kotlin) |
+| Kotlin | 2.4.0 |
 | Compose BOM | 2026.02.01 |
-| Hilt | 2.59.2 (KSP) |
-| minSdk / targetSdk / compileSdk | 26 / 35 / 36 |
+| Hilt | 2.60 (KSP) |
+| minSdk / targetSdk / compileSdk | 26 / 35 / 37 |
 | NDK | 29 (arm64-v8a only) |
 
 ## Install & Run
@@ -110,7 +109,7 @@ Models are downloaded in-app from HuggingFace. No authentication required.
 | `POST_NOTIFICATIONS` | Foreground service notification |
 | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MICROPHONE` | Keep recording alive in background |
 | `VIBRATE` | Haptic feedback on record start/stop |
-| `INTERNET` | Model downloads |
+| `INTERNET` | Model downloads, update check |
 | AccessibilityService | Read focused field, insert text, detect text fields |
 
 ## Tests

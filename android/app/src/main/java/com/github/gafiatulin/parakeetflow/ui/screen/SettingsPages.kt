@@ -351,6 +351,7 @@ fun AboutSettingsPage(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var updateAvailable by remember { mutableStateOf<UpdateChecker.AvailableUpdate?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
+    var upToDate by remember { mutableStateOf(false) }
 
     SettingsPage(SettingsGroup.ABOUT.title, onBack) {
         ListItem(
@@ -359,12 +360,18 @@ fun AboutSettingsPage(onBack: () -> Unit) {
         )
         ListItem(
             headlineContent = { Text("Check for updates") },
-            supportingContent = { Text("Uses the latest GitHub release") },
+            supportingContent = {
+                Text(if (upToDate) "No newer release found" else "Uses the latest GitHub release")
+            },
             trailingContent = {
                 Button(onClick = {
+                    upToDate = false
                     scope.launch {
                         UpdateChecker.check(BuildConfig.VERSION_NAME)
-                            .onSuccess { updateAvailable = it }
+                            .onSuccess {
+                                updateAvailable = it
+                                upToDate = it == null
+                            }
                             .onFailure { updateError = it.message ?: "Update check failed" }
                     }
                 }) {
@@ -378,7 +385,7 @@ fun AboutSettingsPage(onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { updateAvailable = null },
             title = { Text("Update available") },
-            text = { Text("ParakeetFlow ${update.version} is available. You have ${BuildConfig.VERSION_NAME}.") },
+            text = { Text("SirSay ${update.version} is available. You have ${BuildConfig.VERSION_NAME}.") },
             confirmButton = {
                 TextButton(onClick = {
                     updateAvailable = null
