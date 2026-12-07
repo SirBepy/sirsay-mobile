@@ -18,6 +18,7 @@ import com.github.gafiatulin.parakeetflow.history.HistoryRepository
 import com.github.gafiatulin.parakeetflow.insertion.TextInserter
 import com.github.gafiatulin.parakeetflow.llm.PostProcessor
 import com.github.gafiatulin.parakeetflow.llm.PromptBuilder
+import com.github.gafiatulin.parakeetflow.llm.SpelledCorrection
 import com.github.gafiatulin.parakeetflow.model.ModelManager
 import com.github.gafiatulin.parakeetflow.service.ServiceBridge
 import java.util.UUID
@@ -293,6 +294,8 @@ class DictationOrchestrator @Inject constructor(
                     rawText
                 }
                 Log.d(TAG, "Filtered text: $filteredText")
+                // A spoken spelling correction is applied with or without the cleanup model.
+                val correctedText = SpelledCorrection.apply(filteredText)
 
                 // 4. Read context from the currently focused app
                 val appContext = contextReader.readCurrentContext()
@@ -308,7 +311,7 @@ class DictationOrchestrator @Inject constructor(
                     val rewrite = scope.async {
                         // Waits out a model that is still loading instead of inserting raw text.
                         initializeLlm()
-                        postProcessor.cleanup(filteredText, appContext, settings.allowEmDashes)
+                        postProcessor.cleanup(correctedText, appContext, settings.allowEmDashes)
                     }
                     // Password text is never put on screen.
                     if (appContext.isPassword) {
@@ -318,7 +321,7 @@ class DictationOrchestrator @Inject constructor(
                     }
                     preview.choose(rawText, rewrite).also { keptMine = preview.useMine.isCompleted }
                 } else {
-                    filteredText
+                    correctedText
                 }
                 val cleanedText = if (settings.allowEmDashes) chosenText else DashFilter.filter(chosenText)
                 val llmMillis = System.currentTimeMillis() - llmStart

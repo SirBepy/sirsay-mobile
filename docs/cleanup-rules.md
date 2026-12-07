@@ -8,9 +8,10 @@ The rules are written for English.
 
 1. Custom words (always).
 2. Filler and stutter filter (when the filler filter setting is on).
-3. Decide whether the cleanup model is needed.
-4. Cleanup model (when cleanup is on and step 3 did not skip it).
-5. Em dash replacement on the text about to be inserted (unless the user allows em dashes).
+3. Spelled corrections (always).
+4. Decide whether the cleanup model is needed.
+5. Cleanup model (when cleanup is on and step 4 did not skip it).
+6. Em dash replacement on the text about to be inserted (unless the user allows em dashes).
 
 ## 1. Custom words
 
@@ -34,7 +35,29 @@ Words such as "like", "so", "well", "right", "actually" or "you know" often carr
 - A word repeated straight after itself is kept once: "I I I think" becomes "I think".
 - Commas and periods away from a filler are kept. A space before a punctuation mark that stands alone is removed: "Hello ." becomes "Hello.".
 
-## 3. Short messages
+## 3. Spelled corrections
+
+The speaker can fix a misheard word by spelling it: "I talked to Tao. The actual word is T-H-E-O." becomes "I talked to Theo.". Every occurrence of the wrong word is replaced and the correction is removed. This is done in code: in a trial on 2026-12-08 the cleanup model left every correction in the text.
+
+**Letters.** At least three, separated by spaces, hyphens, commas or periods ("T-H-E-O", "C A I T", "K, Y, A"), or one word of capitals ("VERCEL"). They must end the sentence.
+
+**Phrasings**, at the start of a sentence or after a comma:
+
+- "the actual (correct, right) word (name, spelling) is ...", "the word (name) is ..."
+- "spell that ...", "spell it ..."
+- "spelled ...", "Katelyn is spelled (written) ...", "her name is spelled ...", "that's spelled ...", "spelled with an H, ..."
+- "Marc with a K, ...", "not Brian, Bryan, ..."
+- "it's ...", "it is ...", "that should be ...". These are ordinary phrases, so with one word of capitals ("It's CPU.") they change a single word only after a complaint.
+
+A complaint in front of it ("Oh, I see that you got this word wrong.", "No, that's wrong,") is removed with it.
+
+**Which word is wrong.** The one named in the phrasing, else the word in the message closest in spelling to the spelled one. Common words ("the", "that") never count, and a word that is only half alike must be capitalized, like a name. When no word is close enough, nothing is changed, so talk about spelling is left alone. When the spelled word is already there, only the correction is removed.
+
+The replacement takes the capital letters of the word it replaces, so casing like "iPhone" cannot be spelled.
+
+**Limits.** Recognition must write the letters as letters. It sometimes turns them into a word ("J-O-H-A-N-N-A" came out as "johan" and "John A"), and then nothing is changed. A misheard word that looks nothing like the spelled one, is not found, and one split in two is found only when the two halves together are close ("super base" for Supabase). "Use mine" inserts the words as spoken, correction included.
+
+## 4. Short messages
 
 The cleanup model is skipped when all of these are true:
 
@@ -45,12 +68,13 @@ The cleanup model is skipped when all of these are true:
 - It contains none of these words:
   - Fillers: um, uh, erm, ah, er, like, know, mean
   - Self-corrections: no, actually, wait, sorry, scratch, rather, instead
+  - Spelling: spell, spelled, wrong, correction
   - Lists: first, firstly, second, third, list, lists, number, following, todo, todos, items
   - Croatian: ovaj, zapravo, mislim, ne, prvo, drugo
 
-A skipped message is inserted as step 2 left it.
+A skipped message is inserted as step 3 left it.
 
-## 4. Cleanup model
+## 5. Cleanup model
 
 The model must:
 
@@ -69,11 +93,11 @@ The system prompt and its examples are in `android/app/src/main/java/com/github/
 
 ### Safety net
 
-The app inserts the step 2 text instead of the model's reply when the reply is empty, takes longer than 30 seconds, fails, or looks like an answer: longer than twice the input plus 40 characters, or sharing almost no words with it.
+The app inserts the step 3 text instead of the model's reply when the reply is empty, takes longer than 30 seconds, fails, or looks like an answer: longer than twice the input plus 40 characters, or sharing almost no words with it.
 
-## 5. Em dashes
+## 6. Em dashes
 
-The setting "Allow em dashes" is off by default. While it is off, every inserted text goes through this replacement, whether it came from the model, from step 2 or from "Use mine". While it is on, the text is inserted as it is.
+The setting "Allow em dashes" is off by default. While it is off, every inserted text goes through this replacement, whether it came from the model, from step 3 or from "Use mine". While it is on, the text is inserted as it is.
 
 An en dash counts only when it has a space (or a line end) on both sides. Between two numbers it counts either way.
 
@@ -95,8 +119,9 @@ Each case has an `id`, a `check`, an `input` and an `expected` value.
 | `check` | What `expected` is | How to test it |
 |---|---|---|
 | `text` | The text after steps 1 and 2 | Exact match, in a unit test |
-| `final` | The text after step 5, with em dashes not allowed | Exact match, in a unit test |
-| `skip` | `true` if the model is skipped, after steps 1 to 3 | Exact match, in a unit test |
+| `spelled` | The text after step 3, given the input | Exact match, in a unit test |
+| `final` | The text after step 6, with em dashes not allowed | Exact match, in a unit test |
+| `skip` | `true` if the model is skipped, after steps 1 to 4 | Exact match, in a unit test |
 | `model` | The text the model should produce | Unit tests check that the input reaches the model and that the safety net accepts the target. The wording itself needs a run with a real model |
 
 Android runs the file in `CleanupCasesTest`.

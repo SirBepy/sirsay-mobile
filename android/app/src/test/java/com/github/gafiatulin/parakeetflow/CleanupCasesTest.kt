@@ -5,6 +5,7 @@ import com.github.gafiatulin.parakeetflow.core.util.DashFilter
 import com.github.gafiatulin.parakeetflow.core.util.FillerWordFilter
 import com.github.gafiatulin.parakeetflow.core.util.WordRule
 import com.github.gafiatulin.parakeetflow.llm.PromptBuilder
+import com.github.gafiatulin.parakeetflow.llm.SpelledCorrection
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -51,7 +52,7 @@ class CleanupCasesTest {
 
     @Test
     fun `every case has a known check`() {
-        assertTrue(cases.all { it.string("check") in setOf("text", "skip", "model", "final") })
+        assertTrue(cases.all { it.string("check") in setOf("text", "skip", "model", "final", "spelled") })
     }
 
     @Test
@@ -61,6 +62,11 @@ class CleanupCasesTest {
             it.string("expected"),
             FillerWordFilter.filter(CustomWords.apply(it.string("input"), it.words()))
         )
+    }
+
+    @Test
+    fun `spelled correction cases`() = casesFor("spelled").forEach {
+        assertEquals(it.string("id"), it.string("expected"), SpelledCorrection.apply(it.string("input")))
     }
 
     @Test

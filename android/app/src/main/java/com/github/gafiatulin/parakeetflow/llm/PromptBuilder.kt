@@ -12,7 +12,7 @@ class PromptBuilder @Inject constructor() {
         val WORD = Regex("[\\p{L}\\p{N}']+")
         val NEEDS_CLEANUP = setOf(
             "um", "uh", "erm", "ah", "er", "like", "know", "mean", "no", "actually", "wait", "sorry",
-            "scratch", "rather", "instead", "first", "firstly", "second", "third",
+            "scratch", "rather", "instead", "spell", "spelled", "wrong", "correction", "first", "firstly", "second", "third",
             // Announce a list, which can be short enough to be skipped otherwise.
             "list", "lists", "number", "following", "todo", "todos", "items",
             "ovaj", "zapravo", "mislim", "ne", "prvo", "drugo"
