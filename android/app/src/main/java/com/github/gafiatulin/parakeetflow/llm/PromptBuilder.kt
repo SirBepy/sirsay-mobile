@@ -10,7 +10,7 @@ class PromptBuilder @Inject constructor() {
     private companion object {
         const val SKIP_MAX_WORDS = 8
         val NEEDS_CLEANUP = setOf(
-            "um", "uh", "erm", "like", "know", "mean", "no", "actually", "wait", "sorry",
+            "um", "uh", "erm", "ah", "er", "like", "know", "mean", "no", "actually", "wait", "sorry",
             "scratch", "rather", "instead", "first", "firstly", "second", "third",
             // Announce a list, which can be short enough to be skipped otherwise.
             "list", "lists", "number", "following", "todo", "todos", "items",

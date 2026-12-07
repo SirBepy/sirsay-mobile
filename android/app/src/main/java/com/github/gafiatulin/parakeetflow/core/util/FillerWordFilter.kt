@@ -5,12 +5,13 @@ object FillerWordFilter {
     // Only sounds that are never words. "like", "so" or "actually" often carry meaning,
     // so the cleanup model judges those in context.
     private val FILLER_PATTERN = Regex(
-        """\b(uh|um|erm|ah|er)\b""",
+        // A hyphen joins a word here: "uh-huh" and "uh-oh" are answers, not fillers.
+        """(?<![\p{L}\p{N}_-])(uh|um|erm|ah|er)(?![\p{L}\p{N}_-])""",
         RegexOption.IGNORE_CASE
     )
 
     private val REPEATED_WORD_PATTERN = Regex(
-        """\b(\w+)\s+\1\b""",
+        """\b(\w+)(?:\s+\1\b)+""",
         RegexOption.IGNORE_CASE
     )
 
@@ -24,7 +25,11 @@ object FillerWordFilter {
     fun filter(text: String): String {
         // A capitalized filler keeps its flag right after its mark.
         val marked = FILLER_PATTERN.replace(text) {
-            if (it.value.first().isUpperCase()) "$MARK$CAPITALIZE" else MARK.toString()
+            when {
+                it.value == "ER" -> it.value // the emergency room
+                it.value.first().isUpperCase() -> "$MARK$CAPITALIZE"
+                else -> MARK.toString()
+            }
         }
         val out = StringBuilder()
         var copied = 0

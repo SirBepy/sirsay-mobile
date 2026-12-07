@@ -26,7 +26,7 @@ On-device voice dictation with LLM post-processing. Hold a hotkey (or tap a bubb
 - **History export** — Markdown/JSON on macOS, optional Markdown + WAV folder export on Android
 - **Shortcut modes and update checks** — hold/tap-lock or toggle on macOS, plus a GitHub-release update check on both platforms
 - **Fine-tuned cleanup** — the macOS MLX default is a Qwen3.5-0.8B Parakeet transcript-cleanup fine-tune
-- **Filler word removal** — strips um, uh, like, you know, basically, etc. via regex set-match before LLM, and again during LLM cleanup (toggleable)
+- **Filler word removal**: strips um, uh, er and similar sounds via regex before the LLM, which also drops filler uses of "like" or "you know" (toggleable; Android rules in [docs/cleanup-rules.md](docs/cleanup-rules.md))
 - **Custom dictionary** — add names, technical terms, or frequently misheard words; fuzzy matching (Levenshtein + Soundex) auto-corrects ASR errors before LLM cleanup, and dictionary words are injected into the LLM prompt as preferred spellings (macOS)
 - **Context-aware cleanup** — reads the active app, window title, and surrounding text; adapts tone (casual for Slack, formal for Mail, technical for Xcode) (macOS)
 - **Recording overlay** — animated waveform indicator while recording (macOS)

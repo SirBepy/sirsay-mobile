@@ -12,6 +12,9 @@
     { "id": "keeps-like", "check": "text", "input": "I like it", "expected": "I like it" },
     { "id": "keeps-meaningful-words", "check": "text", "input": "So well, that is actually right", "expected": "So well, that is actually right" },
     { "id": "stutter", "check": "text", "input": "I I think this this works", "expected": "I think this works" },
+    { "id": "stutter-triple", "check": "text", "input": "I I I think so", "expected": "I think so" },
+    { "id": "keeps-hyphenated", "check": "text", "input": "Uh-huh, that works", "expected": "Uh-huh, that works" },
+    { "id": "keeps-emergency-room", "check": "text", "input": "He is in the ER", "expected": "He is in the ER" },
     { "id": "punctuation-untouched", "check": "text", "input": "Use a tool, e.g., adb", "expected": "Use a tool, e.g., adb" },
 
     { "id": "word-circe", "check": "text", "input": "Circe is running.", "expected": "SirSay is running." },

@@ -21,15 +21,15 @@ Whole words only, any letter case. This is an exact list, not fuzzy matching, so
 
 ## 2. Filler words and stutters
 
-Always delete only these sounds: **um, uh, erm, ah, er**.
+Always delete only these sounds: **um, uh, erm, ah, er**. A hyphenated word ("uh-huh", "uh-oh") and "ER" in capitals are kept.
 
 Words such as "like", "so", "well", "right", "actually" or "you know" often carry meaning. The filter keeps them and the cleanup model removes them only where they add nothing.
 
 - Punctuation that belonged to a deleted filler goes with it: "Um, hello there." becomes "Hello there." and "I think, um." becomes "I think.".
-- A capitalized filler that opened a sentence passes its capital to the next word. A word with its own casing ("iPhone") is not changed.
+- A capitalized filler that opened a sentence passes its capital to the next word. A word whose second letter is a capital ("iPhone") is not changed.
 - A message made only of fillers is kept as it is.
-- A word repeated straight after itself is kept once: "I I think" becomes "I think".
-- Punctuation that is not next to a filler is not touched.
+- A word repeated straight after itself is kept once: "I I I think" becomes "I think".
+- Commas and periods away from a filler are kept. A space before a punctuation mark that stands alone is removed: "Hello ." becomes "Hello.".
 
 ## 3. Short messages
 
@@ -40,7 +40,7 @@ The cleanup model is skipped when all of these are true:
 - No word is repeated straight after itself.
 - It does not contain "to do" (or "to-do").
 - It contains none of these words:
-  - Fillers: um, uh, erm, like, know, mean
+  - Fillers: um, uh, erm, ah, er, like, know, mean
   - Self-corrections: no, actually, wait, sorry, scratch, rather, instead
   - Lists: first, firstly, second, third, list, lists, number, following, todo, todos, items
   - Croatian: ovaj, zapravo, mislim, ne, prvo, drugo

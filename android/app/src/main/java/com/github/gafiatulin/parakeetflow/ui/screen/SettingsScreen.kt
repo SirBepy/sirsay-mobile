@@ -358,7 +358,7 @@ fun SettingsScreen(
             )
             ListItem(
                 headlineContent = { Text("Filler Word Filter") },
-                supportingContent = { Text("Remove um, uh, like, etc.") },
+                supportingContent = { Text("Remove um, uh, er, etc.") },
                 trailingContent = {
                     Switch(
                         checked = settings.fillerFilterEnabled,
