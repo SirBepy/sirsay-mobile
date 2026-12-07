@@ -17,30 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      # No throwaway key fallback: Android refuses to install an APK signed with
-      # a different key over the installed app. See docs/SIGNING.md.
-      - name: Set up signing keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          KEYSTORE_TYPE: ${{ vars.RELEASE_KEYSTORE_TYPE }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::RELEASE_KEYSTORE_BASE64 is not set. See docs/SIGNING.md."
-            exit 1
-          fi
-          KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
-          echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
-          {
-            echo "RELEASE_KEYSTORE=$KEYSTORE_PATH"
-            echo "RELEASE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-            echo "RELEASE_KEY_ALIAS=$KEY_ALIAS"
-            echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
-            echo "RELEASE_KEYSTORE_TYPE=${KEYSTORE_TYPE:-PKCS12}"
-          } >> "$GITHUB_ENV"
+        with:
+          persist-credentials: false
 
       - name: Compute version
         run: |
@@ -66,15 +44,34 @@ jobs:
         working-directory: android
         run: ./gradlew testDebugUnitTest
 
+      # No throwaway key fallback: Android refuses to install an APK signed with
+      # a different key over the installed app. See docs/SIGNING.md.
+      # Only this step is given the secrets, and it deletes the keystore.
       - name: Build release APK
         working-directory: android
-        run: ./gradlew assembleRelease -x lintVitalRelease
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE: ${{ runner.temp }}/release.keystore
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          RELEASE_KEYSTORE_TYPE: ${{ vars.RELEASE_KEYSTORE_TYPE || 'PKCS12' }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::RELEASE_KEYSTORE_BASE64 is not set. See docs/SIGNING.md."
+            exit 1
+          fi
+          trap 'rm -f "$RELEASE_KEYSTORE"' EXIT
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RELEASE_KEYSTORE"
+          unset KEYSTORE_BASE64
+          ./gradlew assembleRelease -x lintVitalRelease --no-daemon
 
       - name: Rename APK
         run: mv android/app/build/outputs/apk/release/app-release.apk "SirSay-${GITHUB_REF_NAME}.apk"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           files: SirSay-*.apk
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}

@@ -28,6 +28,9 @@ The two SHA-256 values must match.
 **Back up the keystore.** Android tools create a new debug keystore when the file
 is missing, and a new key cannot update the installed app.
 
+The debug keystore also signs other debug builds made on the same machine, so a
+leak from CI would affect those too.
+
 A dedicated release key is the alternative. Switching to one means uninstalling
 the app once.
 
@@ -36,10 +39,10 @@ the app once.
 PowerShell:
 
 ```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.android\debug.keystore")) | gh secret set RELEASE_KEYSTORE_BASE64
-gh secret set RELEASE_KEYSTORE_PASSWORD --body android
-gh secret set RELEASE_KEY_ALIAS --body androiddebugkey
-gh secret set RELEASE_KEY_PASSWORD --body android
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.android\debug.keystore")) | gh secret set -R SirBepy/sirsay-android RELEASE_KEYSTORE_BASE64
+gh secret set -R SirBepy/sirsay-android RELEASE_KEYSTORE_PASSWORD --body android
+gh secret set -R SirBepy/sirsay-android RELEASE_KEY_ALIAS --body androiddebugkey
+gh secret set -R SirBepy/sirsay-android RELEASE_KEY_PASSWORD --body android
 ```
 
 The workflow assumes PKCS12. For a JKS keystore, set the repository variable

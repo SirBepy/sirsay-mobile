@@ -9,3 +9,8 @@
 .vscode/
 *.swp
 *~
+
+# Signing keys
+*.keystore
+*.jks
+*.p12
