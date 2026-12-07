@@ -32,6 +32,24 @@ class PromptBuilderTest {
     }
 
     @Test
+    fun `prompt asks for a list when one is announced without ordinals`() {
+        val prompt = promptBuilder.buildSystemPrompt(AppContext())
+        assertTrue(prompt.contains("announces a list"))
+        assertTrue(prompt.contains("- Milk\n- Eggs\n- Bread"))
+    }
+
+    @Test
+    fun `short announced lists are not skipped`() {
+        listOf(
+            "Shopping list, milk, eggs, bread.",
+            "Toto List Laundry Dishes Groceries",
+            "To-do: laundry, dishes.",
+            "Number 1, milk. Number 2, eggs.",
+            "Buy the following: tape, glue."
+        ).forEach { assertFalse(it, promptBuilder.canSkipCleanup(it)) }
+    }
+
+    @Test
     fun `transcript is wrapped in tags`() {
         assertTrue(promptBuilder.wrapTranscript("hi").contains("<transcript>\nhi\n</transcript>"))
     }

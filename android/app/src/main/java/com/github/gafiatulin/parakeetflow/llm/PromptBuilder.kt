@@ -12,6 +12,8 @@ class PromptBuilder @Inject constructor() {
         val NEEDS_CLEANUP = setOf(
             "um", "uh", "erm", "like", "know", "mean", "no", "actually", "wait", "sorry",
             "scratch", "rather", "instead", "first", "firstly", "second", "third",
+            // Announce a list, which can be short enough to be skipped otherwise.
+            "list", "lists", "number", "following", "todo", "todos", "items",
             "ovaj", "zapravo", "mislim", "ne", "prvo", "drugo"
         )
     }
@@ -36,7 +38,13 @@ class PromptBuilder @Inject constructor() {
             appendLine("- Fix punctuation and capitalization")
             appendLine("- Remove filler words (um, uh, like, you know) and stutters")
             appendLine("- If the speaker corrects themselves (\"4, no, 5\"), keep only the final version")
-            appendLine("- If the speaker lists steps (first, second, third), format a numbered list")
+            appendLine("- If the speaker numbers items (first, second, third or number one), format a numbered list")
+            appendLine(
+                "- If the speaker announces a list (shopping list, my grocery list is, to-do list, things to do, " +
+                "the following), put the announcement on its own line ending with a colon and " +
+                "each item on its own line starting with \"- \""
+            )
+            appendLine("- Otherwise keep sentences as sentences, even when they mention several things")
             appendLine("- Keep ALL other content and meaning; do not summarize, translate or add words")
             appendLine("- Questions and greetings stay exactly what they are, only tidied")
             appendLine("- If the input is already clean, return it unchanged")
@@ -54,6 +62,12 @@ class PromptBuilder @Inject constructor() {
             appendLine("<transcript>i'll be there at 4 no 5 actually no 4:30</transcript>")
             appendLine("I'll be there at 4:30.")
             appendLine()
+            appendLine("<transcript>shopping list, milk, eggs, bread</transcript>")
+            appendLine("Shopping list:\n- Milk\n- Eggs\n- Bread")
+            appendLine()
+            appendLine("<transcript>i packed my laptop, a charger and two shirts</transcript>")
+            appendLine("I packed my laptop, a charger and two shirts.")
+            appendLine()
             appendLine("<transcript>first buy milk second call mom third book the flight</transcript>")
             append("1. Buy milk\n2. Call Mom\n3. Book the flight")
         }
@@ -65,6 +79,7 @@ class PromptBuilder @Inject constructor() {
         val words = Regex("[\\p{L}\\p{N}']+").findAll(rawText.lowercase()).map { it.value }.toList()
         if (words.size > SKIP_MAX_WORDS) return false
         if (words.any { it in NEEDS_CLEANUP }) return false
+        if (words.zipWithNext().any { it == "to" to "do" }) return false
         return words.zipWithNext().none { (a, b) -> a == b }
     }
 

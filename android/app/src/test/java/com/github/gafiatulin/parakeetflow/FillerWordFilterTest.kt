@@ -47,6 +47,51 @@ class FillerWordFilterTest {
     }
 
     @Test
+    fun `leading filler takes its comma with it`() {
+        assertEquals("Hello there.", FillerWordFilter.filter("Um, hello there."))
+        assertEquals("Hello.", FillerWordFilter.filter("Um, uh, hello."))
+        assertEquals("Hello.", FillerWordFilter.filter("Um. Hello."))
+    }
+
+    @Test
+    fun `filler between commas or after a sentence leaves no stray comma`() {
+        assertEquals("I, think", FillerWordFilter.filter("I, um, think"))
+        assertEquals("Done. Next one.", FillerWordFilter.filter("Done. Um, next one."))
+    }
+
+    @Test
+    fun `punctuation away from a filler is untouched`() {
+        listOf("Use a tool, e.g., adb", "Pears, etc., and milk").forEach {
+            assertEquals(it, FillerWordFilter.filter(it))
+        }
+    }
+
+    @Test
+    fun `filler before an end mark or alone in a sentence`() {
+        assertEquals("I think.", FillerWordFilter.filter("I think, you know."))
+        assertEquals("It works?", FillerWordFilter.filter("It works, right?"))
+        assertEquals("Hello. Bye.", FillerWordFilter.filter("Hello. Um. Bye."))
+        assertEquals("Right.", FillerWordFilter.filter("Right."))
+        assertEquals("iPhone died", FillerWordFilter.filter("Um, iPhone died"))
+    }
+
+    @Test
+    fun `fillers in neighbouring sentences do not crash`() {
+        assertEquals("Yes", FillerWordFilter.filter("Um. Um, yes"))
+        assertEquals("Ready? Yes", FillerWordFilter.filter("Ready? Um. Uh, yes"))
+    }
+
+    @Test
+    fun `a capital filler elsewhere does not capitalize after an abbreviation`() {
+        assertEquals("Use e.g. adb. The tool", FillerWordFilter.filter("Use e.g. um adb. I mean the tool"))
+    }
+
+    @Test
+    fun `leading dot of a name is kept`() {
+        assertEquals(".NET works", FillerWordFilter.filter(".NET works"))
+    }
+
+    @Test
     fun `handles multiple fillers in sequence`() {
         val result = FillerWordFilter.filter("so like basically I was thinking")
         assertEquals("I was thinking", result)
