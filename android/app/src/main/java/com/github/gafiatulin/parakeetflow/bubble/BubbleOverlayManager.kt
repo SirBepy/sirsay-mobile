@@ -8,10 +8,12 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.LaunchedEffect
@@ -19,6 +21,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ComposeView
 import androidx.dynamicanimation.animation.FloatValueHolder
@@ -48,7 +53,9 @@ class BubbleOverlayManager @Inject constructor() {
         private const val DISMISS_DISTANCE_DP = 80  // closeable area radius (library default ~67dp)
         private const val CLOSE_BOTTOM_PADDING_DP = 80  // close icon bottom padding
         private const val EDGE_MARGIN_PX = 16
-        private const val CARD_CHROME_DP = 112  // paddings, status row and the gap above it
+        private const val CARD_CHROME_DP = 96  // paddings, status row and the gap above it
+        private const val CARD_SHADOW_DP = 12
+        private const val BUBBLE_RETURN_MS = 50L  // lets the bubble draw before the card goes
         private const val CARD_TEXT_LINES_DP = 144  // six lines of bodyLarge
         private const val BOTTOM_SAFE_MARGIN_DP = 64  // keep bubble above gesture nav area
     }
@@ -84,6 +91,8 @@ class BubbleOverlayManager @Inject constructor() {
     private var screenWidth = 0
     private var screenHeight = 0
     private var bubbleSizePx = 0
+    private var bubbleSizeDp = 0
+    private var bubbleColorArgb = 0
     private var dismissRadiusPx = 0
 
     // Current position (Gravity.TOP | Gravity.LEFT coordinates)
@@ -131,6 +140,8 @@ class BubbleOverlayManager @Inject constructor() {
         screenHeight = bounds.height()
         density = context.resources.displayMetrics.density
         this.controlsBeside = controlsBeside
+        this.bubbleSizeDp = bubbleSizeDp
+        this.bubbleColorArgb = bubbleColorArgb
         controlsInsetPx = (BUBBLE_CONTROLS_INSET_DP * density).toInt()
         val containerDp = bubbleSizeDp + BUBBLE_PADDING_DP * 2
         bubbleSizePx = (containerDp * density).toInt()
@@ -276,17 +287,10 @@ class BubbleOverlayManager @Inject constructor() {
     private fun animateSnapToEdge() {
         snapAnim?.cancel()
 
-        // The visible bubble is centered in its container.
-        // Offset so the visible circle sits flush against the screen edge.
-        val containerPaddingPx = (BUBBLE_PADDING_DP * density).toInt()
         val bubbleCenterX = currentX + bubbleSizePx / 2
         val snapToRight = bubbleCenterX >= screenWidth / 2
         onRightEdge.value = snapToRight
-        val targetX = if (!snapToRight) {
-            EDGE_MARGIN_PX - containerPaddingPx
-        } else {
-            screenWidth - bubbleSizePx - EDGE_MARGIN_PX + containerPaddingPx
-        }
+        val targetX = restingX(snapToRight)
 
         // Clamp Y so bubble doesn't rest in gesture nav area
         currentY = currentY.coerceAtMost(maxBubbleY)
@@ -307,6 +311,26 @@ class BubbleOverlayManager @Inject constructor() {
             }
             start()
         }
+    }
+
+    /** The visible circle is centred in its container, so the container overhangs the edge. */
+    private fun restingX(onRight: Boolean): Int {
+        val containerPaddingPx = (BUBBLE_PADDING_DP * density).toInt()
+        return if (onRight) {
+            screenWidth - bubbleSizePx - EDGE_MARGIN_PX + containerPaddingPx
+        } else {
+            EDGE_MARGIN_PX - containerPaddingPx
+        }
+    }
+
+    /** Puts a bubble that is still gliding straight onto its edge. */
+    private fun finishSnap() {
+        val running = snapAnim ?: return
+        running.cancel()
+        snapAnim = null
+        currentX = restingX(onRightEdge.value)
+        updateBubblePosition()
+        onPositionChanged?.invoke(BubblePosition(currentX, currentY))
     }
 
     private fun updateBubblePosition() {
@@ -374,7 +398,7 @@ class BubbleOverlayManager @Inject constructor() {
 
     // -- Rewrite card --
 
-    /** Sits above the bubble, or below it when the bubble is in the top part of the screen. */
+    /** The bubble turns into the card; it comes back when the card has shrunk away. */
     fun showRewriteCard(context: Context, words: StateFlow<String?>, onUseMine: () -> Unit) {
         removeCards()
         val wm = windowManager ?: return
@@ -382,15 +406,33 @@ class BubbleOverlayManager @Inject constructor() {
 
         val owner = BubbleLifecycleOwner()
 
+        finishSnap()
         val padding = (BUBBLE_PADDING_DP * density).toInt()
-        val below = currentY < screenHeight / 3
+        val shadow = (CARD_SHADOW_DP * density).toInt()
         // Fixed at the tallest card: a window that resizes while the card grows lags and clips it.
         val textLinesDp = CARD_TEXT_LINES_DP * context.resources.configuration.fontScale
-        val height = ((CARD_CHROME_DP + textLinesDp) * density).toInt()
-        val params = createOverlayParams(screenWidth, height).apply {
-            gravity = (if (below) Gravity.TOP else Gravity.BOTTOM) or Gravity.LEFT
-            y = if (below) currentY + bubbleSizePx - padding else screenHeight - currentY - padding
+        val placement = CardPlacement.around(
+            circleLeft = currentX + padding,
+            circleTop = currentY + padding,
+            circleSize = (bubbleSizeDp * density).toInt(),
+            screenWidth = screenWidth,
+            cardHeight = ((CARD_CHROME_DP + textLinesDp) * density).toInt(),
+            margin = shadow,
+            minEdge = EDGE_MARGIN_PX
+        )
+        val params = createOverlayParams(placement.width, placement.height).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = placement.x
+            y = placement.y
         }
+        val corner = when {
+            placement.growsUp && placement.onRight -> Alignment.BottomEnd
+            placement.growsUp -> Alignment.BottomStart
+            placement.onRight -> Alignment.TopEnd
+            else -> Alignment.TopStart
+        }
+        val sizeDp = bubbleSizeDp
+        val idleColor = Color(bubbleColorArgb)
 
         val view = ComposeView(context)
         val window = CardWindow(view, owner)
@@ -400,16 +442,28 @@ class BubbleOverlayManager @Inject constructor() {
             setContent {
                 val text by words.collectAsState()
                 Box(
-                    Modifier.fillMaxSize(),
-                    contentAlignment = if (below) Alignment.TopCenter else Alignment.BottomCenter
+                    Modifier.fillMaxSize().padding(CARD_SHADOW_DP.dp),
+                    contentAlignment = corner
                 ) {
-                    RewriteCard(window.visibility, text, onUseMine)
+                    RewriteCard(
+                        window.visibility, text, sizeDp, idleColor,
+                        placement.onRight, placement.growsUp, onUseMine
+                    )
+                }
+                // Hidden only once the card is drawn over it, so nothing blinks.
+                LaunchedEffect(Unit) {
+                    withFrameNanos {}
+                    withFrameNanos {}
+                    if (card === window) bubbleView?.visibility = View.INVISIBLE
                 }
                 // The window stays until the exit animation has finished.
                 val gone = window.visibility.isIdle && !window.visibility.currentState &&
                     !window.visibility.targetState
                 LaunchedEffect(gone) {
-                    if (gone) view.post { removeCard(window) }
+                    if (gone) {
+                        bubbleView?.visibility = View.VISIBLE
+                        view.postDelayed({ removeCard(window) }, BUBBLE_RETURN_MS)
+                    }
                 }
             }
         }
@@ -440,6 +494,7 @@ class BubbleOverlayManager @Inject constructor() {
         window.owner.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         window.owner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         try { windowManager?.removeView(window.view) } catch (_: Exception) {}
+        if (card == null) bubbleView?.visibility = View.VISIBLE
     }
 
     // -- Haptics --

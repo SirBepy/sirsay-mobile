@@ -1,11 +1,14 @@
 package com.github.gafiatulin.parakeetflow.insertion
 
+import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import com.github.gafiatulin.parakeetflow.service.ServiceBridge
@@ -17,9 +20,9 @@ import javax.inject.Singleton
  * Inserts processed text into the currently focused text field.
  *
  * Strategy:
- * 1. Try `ACTION_SET_TEXT` on the focused input node (cleanest approach).
- * 2. Fall back to clipboard paste via `ACTION_PASTE` if set-text fails.
- * 3. Restores the previous clipboard content after a short delay.
+ * 1. Commit through the accessibility input connection (Android 13+).
+ * 2. Fall back to clipboard paste via `ACTION_PASTE`, restoring the clipboard afterwards.
+ * 3. Fall back to `ACTION_SET_TEXT`.
  */
 @Singleton
 class TextInserter @Inject constructor(
@@ -44,6 +47,9 @@ class TextInserter @Inject constructor(
             Log.w(TAG, "Accessibility service unavailable, cannot insert text")
             return false
         }
+
+        // No clipboard, so no "Copied to clipboard" popup.
+        if (commitViaInputMethod(service, text)) return true
 
         val rootNode = service.rootInActiveWindow
         if (rootNode == null) {
@@ -81,6 +87,25 @@ class TextInserter @Inject constructor(
             Log.e(TAG, "Error inserting text", e)
             return pasteViaClipboard(text)
         } finally {
+        }
+    }
+
+    /** Types at the cursor like a keyboard does (Android 13 and up). */
+    private fun commitViaInputMethod(service: AccessibilityService, text: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val inputMethod = service.inputMethod ?: return false
+        if (!inputMethod.currentInputStarted) return false
+        // A TYPE_NULL field may silently ignore committed text, and a commit reports nothing back.
+        val editor = inputMethod.currentInputEditorInfo ?: return false
+        if (editor.inputType == InputType.TYPE_NULL) return false
+        val connection = inputMethod.currentInputConnection ?: return false
+        return try {
+            connection.commitText(text, 1, null)
+            Log.d(TAG, "Text inserted via input connection")
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Input connection commit failed", e)
+            false
         }
     }
 
