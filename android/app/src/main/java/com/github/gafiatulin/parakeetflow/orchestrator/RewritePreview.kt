@@ -13,9 +13,12 @@ class RewritePreview {
     val words = MutableStateFlow<String?>(null)
     val useMine = CompletableDeferred<Unit>()
 
-    /** The rewrite, unless the user asks for [rawText] first. */
+    /** The rewrite, unless the user asks for [rawText] first, which also cancels the rewrite. */
     suspend fun choose(rawText: String, rewrite: Deferred<String>): String = select {
-        useMine.onAwait { rawText }
+        useMine.onAwait {
+            rewrite.cancel()
+            rawText
+        }
         rewrite.onAwait { it }
     }
 }

@@ -11,9 +11,9 @@ Bubble (tap/hold) → AudioCaptureManager → Sherpa-ONNX ASR → FillerWordFilt
 
 **ASR**: [NVIDIA Parakeet TDT 0.6B](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) via [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx) (int8 quantized, offline transducer), or SenseVoice Small for Chinese/English/Japanese/Korean/Cantonese. Model variants: Parakeet v2 (English-only), Parakeet v3 (en/de/es/fr), and SenseVoice Small (zh/en/ja/ko/yue).
 
-**LLM**: [Qwen3 0.6B](https://huggingface.co/litert-community/Qwen3-0.6B) via [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) (dynamic_int8, CPU/GPU). Cleans up punctuation, capitalization, stutters, and backtrack phrases.
+**LLM**: [Gemma 4 E2B](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm) via [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) (CPU/GPU). Cleans up punctuation, capitalization, stutters, and backtrack phrases.
 
-**Text insertion**: AccessibilityService pastes via clipboard into the focused text field, with fallback to `ACTION_SET_TEXT`.
+**Text insertion**: AccessibilityService types through the input connection (Android 13+), with fallbacks to clipboard paste and `ACTION_SET_TEXT`. Password fields never use the clipboard.
 
 ## Performance (Pixel 7, LLM off)
 

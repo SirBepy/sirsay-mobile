@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RewritePreviewTest {
@@ -21,6 +22,15 @@ class RewritePreviewTest {
         val preview = RewritePreview()
         preview.useMine.complete(Unit)
         assertEquals("at 4 no 5", preview.choose("at 4 no 5", CompletableDeferred()))
+    }
+
+    @Test
+    fun `use mine cancels the abandoned rewrite`() = runBlocking {
+        val preview = RewritePreview()
+        val rewrite = CompletableDeferred<String>()
+        preview.useMine.complete(Unit)
+        preview.choose("at 4 no 5", rewrite)
+        assertTrue(rewrite.isCancelled)
     }
 
     @Test

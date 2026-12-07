@@ -76,6 +76,9 @@ class DictationOrchestrator @Inject constructor(
     private var chunkSession: ChunkTranscriptionSession? = null
     private var isTestRecording = false
 
+    // Focus can leave a password field before transcription ends, so it is noted at the start too.
+    private var startedInPassword = false
+
     // The service and a recording can both ask for the speech model at once.
     private val asrInitLock = Mutex()
 
@@ -171,6 +174,7 @@ class DictationOrchestrator @Inject constructor(
             isRecording = true
             serviceBridge.updatePhase(AppPhase.RECORDING)
             isTestRecording = testAudio != null
+            startedInPassword = contextReader.readCurrentContext().isPassword
             val replay = testAudio?.let(audioCaptureManager::startReplay)
             if (replay == null) audioCaptureManager.startCapture()
             pipelineLog.add("recording started, test=$isTestRecording asrReady=${transcriptionEngine.isReady} llmReady=${postProcessor.isReady}")
@@ -233,6 +237,7 @@ class DictationOrchestrator @Inject constructor(
         }
         isRecording = false
         val isTest = isTestRecording
+        val spokenIntoPassword = startedInPassword
         val session = chunkSession
         chunkSession = null
 
@@ -290,6 +295,7 @@ class DictationOrchestrator @Inject constructor(
 
                 // 4. Read context from the currently focused app
                 val appContext = contextReader.readCurrentContext()
+                    .let { it.copy(isPassword = it.isPassword || spokenIntoPassword) }
                 Log.d(TAG, "App context: ${appContext.appLabel} / ${appContext.activityTitle}")
 
                 // 5. LLM post-processing (if enabled and available)
@@ -320,12 +326,12 @@ class DictationOrchestrator @Inject constructor(
                 // Real dictations never reach this file; only self-test audio does.
                 if (isTest) pipelineLog.add("raw=[$rawText] cleaned=[$cleanedText]")
 
-                // 6. Insert text or copy to clipboard
+                // 6. Insert text at the cursor
                 serviceBridge.hideRewritePreview(preview)
                 serviceBridge.updatePhase(AppPhase.INSERTING)
-                val inserted = textInserter.insert(cleanedText)
+                val inserted = textInserter.insert(cleanedText, sensitive = appContext.isPassword)
                 if (!inserted) {
-                    Log.i(TAG, "No text field or insertion failed — text copied to clipboard")
+                    Log.i(TAG, "No text field or insertion failed")
                 }
 
                 // 7. Save to history
@@ -356,7 +362,8 @@ class DictationOrchestrator @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Pipeline error", e)
-                pipelineLog.add("end: error ${e.javaClass.simpleName}: ${e.message}")
+                // A message can quote the dictated text, so the file gets the type only.
+                pipelineLog.add("end: error ${e.javaClass.simpleName}")
                 handleError()
             } finally {
                 // The early exits: no audio, no speech, an error.

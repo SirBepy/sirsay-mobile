@@ -16,12 +16,30 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal enum class InsertFallback { CLIPBOARD_PASTE, SET_TEXT }
+
+/**
+ * What to try once the input connection is unavailable. Password text never touches the clipboard,
+ * and it is only set into an empty field: setting replaces what is there, hidden behind dots.
+ */
+internal fun insertFallbacks(
+    sensitive: Boolean,
+    hasFocusedField: Boolean,
+    fieldIsEmpty: Boolean
+): List<InsertFallback> =
+    buildList {
+        // With no field the paste fails; the text stays copied only if there was no clip to restore.
+        if (!sensitive) add(InsertFallback.CLIPBOARD_PASTE)
+        if (hasFocusedField && (!sensitive || fieldIsEmpty)) add(InsertFallback.SET_TEXT)
+    }
+
 /**
  * Inserts processed text into the currently focused text field.
  *
  * Strategy:
  * 1. Commit through the accessibility input connection (Android 13+).
  * 2. Fall back to clipboard paste via `ACTION_PASTE`, restoring the clipboard afterwards.
+ *    Skipped for passwords.
  * 3. Fall back to `ACTION_SET_TEXT`.
  */
 @Singleton
@@ -37,9 +55,10 @@ class TextInserter @Inject constructor(
     /**
      * Inserts [text] into the currently focused text field.
      *
+     * @param sensitive the text was dictated into a password field.
      * @return `true` if the text was successfully inserted.
      */
-    fun insert(text: String): Boolean {
+    fun insert(text: String, sensitive: Boolean): Boolean {
         if (text.isEmpty()) return false
 
         val service = serviceBridge.accessibilityService
@@ -51,43 +70,31 @@ class TextInserter @Inject constructor(
         // No clipboard, so no "Copied to clipboard" popup.
         if (commitViaInputMethod(service, text)) return true
 
-        val rootNode = service.rootInActiveWindow
-        if (rootNode == null) {
-            Log.w(TAG, "No active window, falling back to clipboard paste")
-            return pasteViaClipboard(text)
-        }
-
-        val focusedNode = rootNode.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        if (focusedNode == null) {
-            Log.w(TAG, "No focused input node, falling back to clipboard paste")
-            return pasteViaClipboard(text)
-        }
-
-        try {
-            // Strategy 1: Paste via clipboard (inserts at cursor, doesn't read existing text)
-            val pasted = pasteViaClipboard(text, focusedNode)
-            if (pasted) return true
-
-            // Strategy 2: Fall back to ACTION_SET_TEXT
-            Log.d(TAG, "Clipboard paste failed, falling back to ACTION_SET_TEXT")
-            val args = Bundle().apply {
-                putCharSequence(
-                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                    text
-                )
+        var secret = sensitive
+        var focusedNode: AccessibilityNodeInfo? = null
+        return try {
+            focusedNode = service.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            // Focus may have moved onto a password field since the words were spoken.
+            secret = sensitive || focusedNode?.isPassword == true
+            val empty = focusedNode?.let { it.isShowingHintText || it.text.isNullOrEmpty() } == true
+            insertFallbacks(secret, focusedNode != null, empty).any { fallback ->
+                when (fallback) {
+                    // Inserts at the cursor without reading the existing text.
+                    InsertFallback.CLIPBOARD_PASTE -> pasteViaClipboard(text, focusedNode)
+                    InsertFallback.SET_TEXT -> focusedNode?.let { setText(it, text) } == true
+                }
             }
-            val setTextSuccess = focusedNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-            if (setTextSuccess) {
-                Log.d(TAG, "Text inserted via ACTION_SET_TEXT")
-                return true
-            }
-
-            return false
         } catch (e: Exception) {
             Log.e(TAG, "Error inserting text", e)
-            return pasteViaClipboard(text)
-        } finally {
+            !secret && pasteViaClipboard(text, focusedNode)
         }
+    }
+
+    private fun setText(node: AccessibilityNodeInfo, text: String): Boolean {
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
     /** Types at the cursor like a keyboard does (Android 13 and up). */
@@ -109,7 +116,7 @@ class TextInserter @Inject constructor(
         }
     }
 
-    private fun pasteViaClipboard(text: String, existingFocusedNode: AccessibilityNodeInfo? = null): Boolean {
+    private fun pasteViaClipboard(text: String, focusedNode: AccessibilityNodeInfo?): Boolean {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
         // Save previous clipboard content
@@ -124,16 +131,6 @@ class TextInserter @Inject constructor(
         clipboard.setPrimaryClip(ClipData.newPlainText("sirsay_dictation", text))
 
         // Attempt to paste via accessibility
-        val focusedNode: AccessibilityNodeInfo?
-        var rootNode: AccessibilityNodeInfo? = null
-        if (existingFocusedNode != null) {
-            focusedNode = existingFocusedNode
-        } else {
-            val service = serviceBridge.accessibilityService
-            rootNode = service?.rootInActiveWindow
-            focusedNode = rootNode?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        }
-
         val pasted = try {
             focusedNode?.performAction(AccessibilityNodeInfo.ACTION_PASTE) ?: false
         } catch (e: Exception) {

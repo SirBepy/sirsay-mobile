@@ -9,6 +9,7 @@ class PromptBuilder @Inject constructor() {
 
     private companion object {
         const val SKIP_MAX_WORDS = 8
+        val WORD = Regex("[\\p{L}\\p{N}']+")
         val NEEDS_CLEANUP = setOf(
             "um", "uh", "erm", "ah", "er", "like", "know", "mean", "no", "actually", "wait", "sorry",
             "scratch", "rather", "instead", "first", "firstly", "second", "third",
@@ -76,7 +77,7 @@ class PromptBuilder @Inject constructor() {
     // Parakeet already punctuates, so a short message with no filler, self-correction,
     // list or stutter has nothing for the model to change.
     fun canSkipCleanup(rawText: String): Boolean {
-        val words = Regex("[\\p{L}\\p{N}']+").findAll(rawText.lowercase()).map { it.value }.toList()
+        val words = WORD.findAll(rawText.lowercase()).map { it.value }.toList()
         if (words.size > SKIP_MAX_WORDS) return false
         if (words.any { it in NEEDS_CLEANUP }) return false
         if (words.zipWithNext().any { it == "to" to "do" }) return false
@@ -87,9 +88,8 @@ class PromptBuilder @Inject constructor() {
     // far longer than the input, or sharing almost no words with it.
     fun looksLikeAnswer(rawText: String, result: String): Boolean {
         if (result.length > rawText.length * 2 + 40) return true
-        val words = Regex("[\\p{L}\\p{N}']+")
-        val raw = words.findAll(rawText.lowercase()).map { it.value }.toSet()
-        val out = words.findAll(result.lowercase()).map { it.value }.toList()
+        val raw = WORD.findAll(rawText.lowercase()).map { it.value }.toSet()
+        val out = WORD.findAll(result.lowercase()).map { it.value }.toList()
         if (raw.isEmpty() || out.isEmpty()) return false
         val shared = out.count { it in raw }
         return shared * 2 < minOf(raw.size, out.size)

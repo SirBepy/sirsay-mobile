@@ -50,7 +50,7 @@ See the [macOS README](mac/README.md) for detailed build instructions, prerequis
 
 ### [Android](android/)
 
-Floating bubble overlay for Android 8+. Uses Sherpa-ONNX with NVIDIA Parakeet TDT 0.6B (int8) for ASR and LiteRT-LM with Qwen3 0.6B (int4) for LLM cleanup.
+Floating bubble overlay for Android 8+. Uses Sherpa-ONNX with NVIDIA Parakeet TDT 0.6B (int8) for ASR and LiteRT-LM with Gemma 4 E2B for LLM cleanup.
 
 **Quick start** — requires JDK 17+ and Android SDK with API 36:
 
@@ -74,7 +74,7 @@ Audio capture -> ASR -> Filler filter -> Dictionary correction -> LLM cleanup ->
 |---|---|---|
 | ASR | Apple Speech, Parakeet v2/Ultra, Bark 3.0, Qwen3-ASR 0.6B, Nemotron 3.5 Streaming | Sherpa-ONNX Parakeet v2/v3, SenseVoice Small |
 | VAD | Silero VAD via FluidAudio | Silero VAD via Sherpa-ONNX + energy fallback |
-| LLM | Apple FoundationModels / MLX (Qwen3.5-0.8B cleanup default) | LiteRT-LM Qwen3 0.6B |
+| LLM | Apple FoundationModels / MLX (Qwen3.5-0.8B cleanup default) | LiteRT-LM Gemma 4 E2B |
 | Trigger | Hotkey (Option hold/release) | Floating bubble (tap/hold) |
 | Text insertion | Clipboard + Cmd+V | AccessibilityService |
 | Context | AXUIElement + NSWorkspace | AccessibilityService |

@@ -16,6 +16,11 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Removes cleanup models the app no longer loads, which would otherwise keep their space forever. */
+internal fun deleteRetiredModels(modelsDir: File) {
+    File(modelsDir, "qwen3-llm").deleteRecursively()
+}
+
 @Singleton
 class ModelManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -85,6 +90,7 @@ class ModelManager @Inject constructor(
     }
 
     fun checkModelStatus() {
+        deleteRetiredModels(modelsDir)
         for (model in AsrModel.entries) {
             val current = _asrStatusMap.value[model]
             if (current !is ModelStatus.Downloading) {

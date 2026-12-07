@@ -8,11 +8,9 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.github.gafiatulin.parakeetflow.core.model.AppContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,12 +20,14 @@ class PostProcessor @Inject constructor(
 ) {
     companion object {
         private const val TAG = "PostProcessor"
+        private const val REWRITE_TIMEOUT_MS = 30_000L
     }
 
+    @Volatile
     private var engine: Engine? = null
 
-    // LiteRT-LM runs one conversation at a time, and an abandoned rewrite may still be running.
-    private val conversationLock = Mutex()
+    // LiteRT-LM runs one conversation at a time, and an abandoned rewrite may still be winding down.
+    private val slot = NativeJobSlot()
 
     @Volatile
     private var isInitialized = false
@@ -36,15 +36,17 @@ class PostProcessor @Inject constructor(
         get() = isInitialized
 
     suspend fun initialize(modelPath: String, useGpu: Boolean = true): Boolean = withContext(Dispatchers.IO) {
+        slot.exclusive { load(modelPath, useGpu) }
+    }
+
+    private fun load(modelPath: String, useGpu: Boolean): Boolean {
         try {
-            if (isInitialized) {
-                release()
-            }
+            closeEngine()
 
             val modelFile = java.io.File(modelPath)
             if (!modelFile.exists()) {
                 Log.e(TAG, "Model file does not exist: $modelPath")
-                return@withContext false
+                return false
             }
 
             // GPU init can OOM-kill the process on some devices, so only attempt
@@ -69,11 +71,11 @@ class PostProcessor @Inject constructor(
             engine = eng
             isInitialized = true
             Log.i(TAG, "LLM engine ready from $modelPath")
-            true
+            return true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize LLM engine", e)
             isInitialized = false
-            false
+            return false
         }
     }
 
@@ -88,26 +90,30 @@ class PostProcessor @Inject constructor(
         }
 
         try {
-            val result = withTimeoutOrNull(30_000L) {
-                val systemPrompt = promptBuilder.buildSystemPrompt(appContext)
+            val systemPrompt = promptBuilder.buildSystemPrompt(appContext)
 
-                val convConfig = ConversationConfig(
-                    systemInstruction = Contents.of(systemPrompt),
-                    samplerConfig = SamplerConfig(
-                        topK = 1,
-                        topP = 0.9,
-                        temperature = 0.1,
-                        seed = 0
-                    )
+            val convConfig = ConversationConfig(
+                systemInstruction = Contents.of(systemPrompt),
+                samplerConfig = SamplerConfig(
+                    topK = 1,
+                    topP = 0.9,
+                    temperature = 0.1,
+                    seed = 0
                 )
+            )
 
-                conversationLock.withLock {
-                    engine!!.createConversation(convConfig).use { conv ->
+            val result = slot.run(REWRITE_TIMEOUT_MS) { stopSwitch ->
+                val eng = engine?.takeIf { isInitialized } ?: return@run null
+                eng.createConversation(convConfig).use { conv ->
+                    if (!stopSwitch.arm(conv::cancelProcess)) return@use null
+                    try {
                         // Some models emit thinking tags even when asked not to.
                         conv.sendMessage(promptBuilder.wrapTranscript(rawText)).toString().trim()
                             .replace(Regex("(?s)<think>.*?</think>\\s*"), "")
                             .replace(Regex("</?transcript>"), "")
                             .trim()
+                    } finally {
+                        stopSwitch.disarm()
                     }
                 }
             }
@@ -122,17 +128,26 @@ class PostProcessor @Inject constructor(
                 Log.d(TAG, "LLM cleanup: '$rawText' -> '$result'")
                 result
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "LLM cleanup failed, returning raw text", e)
             rawText
         }
     }
 
+    /** Stops taking rewrites at once; the engine itself closes after the running one ends. */
     fun release() {
+        isInitialized = false
+        slot.closeWhenIdle { closeEngine() }
+    }
+
+    private fun closeEngine() {
+        isInitialized = false
+        val old = engine ?: return
+        engine = null
         try {
-            engine?.close()
-            engine = null
-            isInitialized = false
+            old.close()
             Log.i(TAG, "LLM engine released")
         } catch (e: Exception) {
             Log.e(TAG, "Error releasing LLM engine", e)
