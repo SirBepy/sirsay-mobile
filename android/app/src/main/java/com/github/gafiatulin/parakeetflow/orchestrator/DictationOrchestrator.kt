@@ -237,8 +237,10 @@ class DictationOrchestrator @Inject constructor(
         chunkSession = null
 
         scope.launch {
+            val preview = RewritePreview()
             try {
                 serviceBridge.updatePhase(AppPhase.PROCESSING)
+                serviceBridge.showRewritePreview(preview)
                 feedbackManager.onRecordingStop()
 
                 // 1. Stop recording, get all accumulated audio samples
@@ -302,14 +304,13 @@ class DictationOrchestrator @Inject constructor(
                         initializeLlm()
                         postProcessor.cleanup(filteredText, appContext)
                     }
-                    val preview = RewritePreview(rawText)
                     // Password text is never put on screen.
-                    if (!appContext.isPassword) serviceBridge.showRewritePreview(preview)
-                    try {
-                        preview.choose(rewrite).also { keptMine = preview.useMine.isCompleted }
-                    } finally {
-                        serviceBridge.showRewritePreview(null)
+                    if (appContext.isPassword) {
+                        serviceBridge.hideRewritePreview(preview)
+                    } else {
+                        preview.words.value = rawText
                     }
+                    preview.choose(rawText, rewrite).also { keptMine = preview.useMine.isCompleted }
                 } else {
                     filteredText
                 }
@@ -321,6 +322,7 @@ class DictationOrchestrator @Inject constructor(
                 if (isTest) pipelineLog.add("raw=[$rawText] cleaned=[$cleanedText]")
 
                 // 6. Insert text or copy to clipboard
+                serviceBridge.hideRewritePreview(preview)
                 serviceBridge.updatePhase(AppPhase.INSERTING)
                 val inserted = textInserter.insert(cleanedText)
                 if (!inserted) {
@@ -357,6 +359,9 @@ class DictationOrchestrator @Inject constructor(
                 Log.e(TAG, "Pipeline error", e)
                 pipelineLog.add("end: error ${e.javaClass.simpleName}: ${e.message}")
                 handleError()
+            } finally {
+                // The early exits: no audio, no speech, an error.
+                serviceBridge.hideRewritePreview(preview)
             }
         }
     }

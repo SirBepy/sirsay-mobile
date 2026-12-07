@@ -9,6 +9,14 @@ import android.os.VibratorManager
 import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
@@ -27,6 +35,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
 import com.github.gafiatulin.parakeetflow.core.model.BubblePosition
 import javax.inject.Inject
+import kotlinx.coroutines.flow.StateFlow
 import javax.inject.Singleton
 import kotlin.math.hypot
 
@@ -39,6 +48,8 @@ class BubbleOverlayManager @Inject constructor() {
         private const val DISMISS_DISTANCE_DP = 80  // closeable area radius (library default ~67dp)
         private const val CLOSE_BOTTOM_PADDING_DP = 80  // close icon bottom padding
         private const val EDGE_MARGIN_PX = 16
+        private const val CARD_CHROME_DP = 112  // paddings, status row and the gap above it
+        private const val CARD_TEXT_LINES_DP = 144  // six lines of bodyLarge
         private const val BOTTOM_SAFE_MARGIN_DP = 64  // keep bubble above gesture nav area
     }
 
@@ -55,9 +66,13 @@ class BubbleOverlayManager @Inject constructor() {
     private var dismissView: ComposeView? = null
     private var dismissLifecycleOwner: BubbleLifecycleOwner? = null
 
-    // Raw text shown while the rewrite runs
-    private var cardView: ComposeView? = null
-    private var cardLifecycleOwner: BubbleLifecycleOwner? = null
+    // Card shown from the end of recording until the text is inserted
+    private var card: CardWindow? = null
+    private var leavingCard: CardWindow? = null
+
+    private class CardWindow(val view: ComposeView, val owner: BubbleLifecycleOwner) {
+        val visibility = MutableTransitionState(false).apply { targetState = true }
+    }
 
     // State
     val phase = mutableStateOf(AppPhase.IDLE)
@@ -360,46 +375,71 @@ class BubbleOverlayManager @Inject constructor() {
     // -- Rewrite card --
 
     /** Sits above the bubble, or below it when the bubble is in the top part of the screen. */
-    fun showRewriteCard(context: Context, rawText: String, onUseMine: () -> Unit) {
-        hideRewriteCard()
+    fun showRewriteCard(context: Context, words: StateFlow<String?>, onUseMine: () -> Unit) {
+        removeCards()
         val wm = windowManager ?: return
         if (bubbleView == null) return
 
         val owner = BubbleLifecycleOwner()
-        cardLifecycleOwner = owner
 
         val padding = (BUBBLE_PADDING_DP * density).toInt()
         val below = currentY < screenHeight / 3
-        val params = createOverlayParams(screenWidth, WindowManager.LayoutParams.WRAP_CONTENT).apply {
+        // Fixed at the tallest card: a window that resizes while the card grows lags and clips it.
+        val textLinesDp = CARD_TEXT_LINES_DP * context.resources.configuration.fontScale
+        val height = ((CARD_CHROME_DP + textLinesDp) * density).toInt()
+        val params = createOverlayParams(screenWidth, height).apply {
             gravity = (if (below) Gravity.TOP else Gravity.BOTTOM) or Gravity.LEFT
             y = if (below) currentY + bubbleSizePx - padding else screenHeight - currentY - padding
         }
 
-        val view = ComposeView(context).apply {
+        val view = ComposeView(context)
+        val window = CardWindow(view, owner)
+        view.apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
-            setContent { RewriteCard(rawText, onUseMine) }
+            setContent {
+                val text by words.collectAsState()
+                Box(
+                    Modifier.fillMaxSize(),
+                    contentAlignment = if (below) Alignment.TopCenter else Alignment.BottomCenter
+                ) {
+                    RewriteCard(window.visibility, text, onUseMine)
+                }
+                // The window stays until the exit animation has finished.
+                val gone = window.visibility.isIdle && !window.visibility.currentState &&
+                    !window.visibility.targetState
+                LaunchedEffect(gone) {
+                    if (gone) view.post { removeCard(window) }
+                }
+            }
         }
 
         owner.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         owner.handleLifecycleEvent(Lifecycle.Event.ON_START)
         owner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
-        cardView = view
+        card = window
         wm.addView(view, params)
     }
 
     fun hideRewriteCard() {
-        cardLifecycleOwner?.let {
-            it.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-            it.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-            it.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
-        }
-        cardLifecycleOwner = null
-        cardView?.let {
-            try { windowManager?.removeView(it) } catch (_: Exception) {}
-        }
-        cardView = null
+        val window = card ?: return
+        card = null
+        leavingCard = window
+        window.visibility.targetState = false
+    }
+
+    private fun removeCards() {
+        card?.let(::removeCard)
+        leavingCard?.let(::removeCard)
+    }
+
+    private fun removeCard(window: CardWindow) {
+        if (card === window) card = null else if (leavingCard === window) leavingCard = null else return
+        window.owner.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        window.owner.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        window.owner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        try { windowManager?.removeView(window.view) } catch (_: Exception) {}
     }
 
     // -- Haptics --
@@ -437,7 +477,7 @@ class BubbleOverlayManager @Inject constructor() {
         snapAnim?.cancel()
         snapAnim = null
         hideDismissZone()
-        hideRewriteCard()
+        removeCards()
 
         lifecycleOwner?.let {
             it.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)

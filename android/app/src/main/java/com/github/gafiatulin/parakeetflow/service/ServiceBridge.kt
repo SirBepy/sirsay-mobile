@@ -48,8 +48,13 @@ class ServiceBridge @Inject constructor() {
     private val _rewritePreview = MutableStateFlow<RewritePreview?>(null)
     val rewritePreview: StateFlow<RewritePreview?> = _rewritePreview
 
-    fun showRewritePreview(preview: RewritePreview?) {
+    fun showRewritePreview(preview: RewritePreview) {
         _rewritePreview.value = preview
+    }
+
+    /** No-op when a newer dictation already owns the card. */
+    fun hideRewritePreview(preview: RewritePreview) {
+        _rewritePreview.compareAndSet(preview, null)
     }
 
     private val _textFieldFocused = MutableStateFlow(false)
