@@ -1,0 +1,409 @@
+package com.github.gafiatulin.parakeetflow.ui.screen
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.github.gafiatulin.parakeetflow.BuildConfig
+import com.github.gafiatulin.parakeetflow.core.model.AsrModel
+import com.github.gafiatulin.parakeetflow.core.model.MdContentMode
+import com.github.gafiatulin.parakeetflow.core.model.ModelStatus
+import com.github.gafiatulin.parakeetflow.service.DictationService
+import com.github.gafiatulin.parakeetflow.ui.component.ModelStatusCard
+import com.github.gafiatulin.parakeetflow.update.UpdateChecker
+import com.github.gafiatulin.parakeetflow.viewmodel.AppViewModel
+import com.github.gafiatulin.parakeetflow.viewmodel.SettingsViewModel
+import kotlinx.coroutines.launch
+
+/** Top bar with back, plus a scrolling body. [header] stays put above the scroll. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SettingsPage(
+    group: SettingsGroup,
+    onBack: () -> Unit,
+    header: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Scaffold(
+        // Same tone as the list rows, which would otherwise show as bands.
+        containerColor = MaterialTheme.colorScheme.surface,
+        topBar = {
+            TopAppBar(
+                title = { Text(group.title) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            header()
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+                content = content
+            )
+        }
+    }
+}
+
+internal fun Context.sendToDictationService(action: String) {
+    startService(Intent(this, DictationService::class.java).setAction(action))
+}
+
+@Composable
+internal fun SwitchItem(
+    title: String,
+    description: String?,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
+) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = description?.let { { Text(it) } },
+        trailingContent = {
+            Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ModelsSettingsPage(onBack: () -> Unit, appViewModel: AppViewModel) {
+    val context = LocalContext.current
+    val asrStatus by appViewModel.asrStatus.collectAsState()
+    val llmStatus by appViewModel.llmStatus.collectAsState()
+    val selectedAsrModel by appViewModel.selectedAsrModel.collectAsState()
+
+    SettingsPage(SettingsGroup.MODELS, onBack) {
+        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("Speech Recognition", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "${selectedAsrModel.description} (${selectedAsrModel.sizeLabel})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    AsrModel.entries.forEachIndexed { index, model ->
+                        SegmentedButton(
+                            selected = selectedAsrModel == model,
+                            onClick = {
+                                appViewModel.selectAsrModel(model)
+                                context.sendToDictationService(DictationService.ACTION_RELOAD)
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = AsrModel.entries.size
+                            )
+                        ) {
+                            Text(model.displayName.removePrefix("Parakeet TDT 0.6B "))
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                when (val status = asrStatus) {
+                    is ModelStatus.NotDownloaded -> {
+                        Button(onClick = { appViewModel.downloadAsrModel() }) { Text("Download") }
+                    }
+                    is ModelStatus.Downloading -> {
+                        LinearProgressIndicator(
+                            progress = { status.progress },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${(status.progress * 100).toInt()}%",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            TextButton(onClick = { appViewModel.cancelAsrDownload() }) { Text("Cancel") }
+                        }
+                    }
+                    is ModelStatus.Ready -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("✓ Ready", color = MaterialTheme.colorScheme.primary)
+                            TextButton(onClick = { appViewModel.deleteAsrModel() }) {
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                    is ModelStatus.Error -> {
+                        Text("Error: ${status.message}", color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = { appViewModel.downloadAsrModel() }) { Text("Retry") }
+                    }
+                }
+            }
+        }
+
+        ModelStatusCard(
+            title = "Gemma 4 E2B",
+            description = "Text cleanup model (~2.6 GB)",
+            status = llmStatus,
+            onDownload = { appViewModel.downloadLlmModel() },
+            onCancel = { appViewModel.cancelLlmDownload() },
+            onDelete = { appViewModel.deleteLlmModel() }
+        )
+    }
+}
+
+@Composable
+fun ProcessingSettingsPage(
+    onBack: () -> Unit,
+    appViewModel: AppViewModel,
+    settingsViewModel: SettingsViewModel
+) {
+    val context = LocalContext.current
+    val settings by settingsViewModel.settings.collectAsState()
+    val llmStatus by appViewModel.llmStatus.collectAsState()
+    val llmReady = llmStatus is ModelStatus.Ready
+    fun reload() = context.sendToDictationService(DictationService.ACTION_RELOAD)
+
+    SettingsPage(SettingsGroup.PROCESSING, onBack) {
+        SwitchItem(
+            title = "LLM Post-Processing",
+            description = if (llmReady) "Clean up grammar and punctuation with AI"
+            else "Download LLM model first",
+            checked = settings.llmEnabled && llmReady,
+            enabled = llmReady,
+            onCheckedChange = {
+                settingsViewModel.setLlmEnabled(it)
+                reload()
+            }
+        )
+        SwitchItem(
+            title = "LLM on GPU",
+            description = "Faster but uses more battery",
+            checked = settings.llmGpu,
+            enabled = settings.llmEnabled && llmReady,
+            onCheckedChange = {
+                settingsViewModel.setLlmGpu(it)
+                reload()
+            }
+        )
+        SwitchItem(
+            title = "Filler Word Filter",
+            description = "Remove um, uh, er, etc.",
+            checked = settings.fillerFilterEnabled,
+            onCheckedChange = {
+                settingsViewModel.setFillerFilterEnabled(it)
+                reload()
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExportSettingsPage(onBack: () -> Unit, settingsViewModel: SettingsViewModel) {
+    val context = LocalContext.current
+    val settings by settingsViewModel.settings.collectAsState()
+
+    fun persistFolder(uri: Uri) {
+        context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        )
+    }
+
+    val exportFolderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        uri?.let {
+            persistFolder(it)
+            settingsViewModel.setExportFolderUri(it.toString())
+        }
+    }
+    val audioFolderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        uri?.let {
+            persistFolder(it)
+            settingsViewModel.setAudioFolderUri(it.toString())
+        }
+    }
+
+    SettingsPage(SettingsGroup.EXPORT, onBack) {
+        SwitchItem(
+            title = "Save transcripts as Markdown",
+            description = "Write a .md file to a folder you choose",
+            checked = settings.mdExportEnabled,
+            onCheckedChange = { settingsViewModel.setMdExportEnabled(it) }
+        )
+
+        ListItem(
+            headlineContent = { Text("Export folder") },
+            supportingContent = { Text(folderLabel(settings.exportFolderUri)) },
+            trailingContent = {
+                OutlinedButton(onClick = { exportFolderLauncher.launch(null) }) {
+                    Text("Choose")
+                }
+            }
+        )
+
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text("Markdown content", style = MaterialTheme.typography.titleSmall)
+            Spacer(modifier = Modifier.height(8.dp))
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                val modes = MdContentMode.entries
+                modes.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        selected = settings.mdContentMode == mode,
+                        onClick = { settingsViewModel.setMdContentMode(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size)
+                    ) {
+                        Text(
+                            when (mode) {
+                                MdContentMode.FINAL -> "Final"
+                                MdContentMode.RAW -> "Raw ASR"
+                                MdContentMode.FULL -> "Full"
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        SwitchItem(
+            title = "Include metadata header",
+            description = "YAML frontmatter with date, app, duration, and timings",
+            checked = settings.mdFrontmatter,
+            onCheckedChange = { settingsViewModel.setMdFrontmatter(it) }
+        )
+
+        SwitchItem(
+            title = "Also save audio (WAV)",
+            description = "Store the raw recording alongside the transcript",
+            checked = settings.audioExportEnabled,
+            onCheckedChange = { settingsViewModel.setAudioExportEnabled(it) }
+        )
+
+        AnimatedVisibility(visible = settings.audioExportEnabled) {
+            ListItem(
+                headlineContent = { Text("Audio folder") },
+                supportingContent = {
+                    Text(
+                        if (settings.audioFolderUri.isBlank()) "Same as export folder"
+                        else folderLabel(settings.audioFolderUri)
+                    )
+                },
+                trailingContent = {
+                    OutlinedButton(onClick = { audioFolderLauncher.launch(null) }) {
+                        Text("Choose")
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun FeedbackSettingsPage(onBack: () -> Unit, settingsViewModel: SettingsViewModel) {
+    val settings by settingsViewModel.settings.collectAsState()
+
+    SettingsPage(SettingsGroup.FEEDBACK, onBack) {
+        SwitchItem(
+            title = "Haptic Feedback",
+            description = null,
+            checked = settings.hapticFeedback,
+            onCheckedChange = { settingsViewModel.setHapticFeedback(it) }
+        )
+        SwitchItem(
+            title = "Audio Feedback",
+            description = null,
+            checked = settings.audioFeedback,
+            onCheckedChange = { settingsViewModel.setAudioFeedback(it) }
+        )
+    }
+}
+
+@Composable
+fun AboutSettingsPage(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var updateAvailable by remember { mutableStateOf<UpdateChecker.AvailableUpdate?>(null) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+
+    SettingsPage(SettingsGroup.ABOUT, onBack) {
+        ListItem(
+            headlineContent = { Text("Version") },
+            supportingContent = { Text(BuildConfig.VERSION_NAME) }
+        )
+        ListItem(
+            headlineContent = { Text("Check for updates") },
+            supportingContent = { Text("Uses the latest GitHub release") },
+            trailingContent = {
+                Button(onClick = {
+                    scope.launch {
+                        UpdateChecker.check(BuildConfig.VERSION_NAME)
+                            .onSuccess { updateAvailable = it }
+                            .onFailure { updateError = it.message ?: "Update check failed" }
+                    }
+                }) {
+                    Text("Check")
+                }
+            }
+        )
+    }
+
+    updateAvailable?.let { update ->
+        AlertDialog(
+            onDismissRequest = { updateAvailable = null },
+            title = { Text("Update available") },
+            text = { Text("ParakeetFlow ${update.version} is available. You have ${BuildConfig.VERSION_NAME}.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    updateAvailable = null
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.url)))
+                }) { Text("Download") }
+            },
+            dismissButton = {
+                TextButton(onClick = { updateAvailable = null }) { Text("Later") }
+            }
+        )
+    }
+
+    updateError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { updateError = null },
+            title = { Text("Couldn't check for updates") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { updateError = null }) { Text("OK") }
+            }
+        )
+    }
+}
+
+/** Human-readable label for a persisted SAF tree URI. */
+internal fun folderLabel(uriString: String): String {
+    if (uriString.isBlank()) return "No folder selected"
+    val lastSegment = Uri.parse(uriString).lastPathSegment ?: return "Selected folder"
+    val decoded = Uri.decode(lastSegment)
+    return decoded.substringAfter(':', decoded)
+}

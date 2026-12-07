@@ -36,7 +36,6 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
-import com.github.gafiatulin.parakeetflow.ui.theme.ParakeetGreen
 import com.github.gafiatulin.parakeetflow.ui.theme.ProcessingAmber
 import com.github.gafiatulin.parakeetflow.ui.theme.RecordingRed
 import kotlinx.coroutines.coroutineScope
@@ -126,6 +125,23 @@ fun BubbleView(
     }
 }
 
+/** Idle and inserting share the user's colour; only the busy states stand out. */
+internal fun bubbleColorFor(phase: AppPhase, idle: Color, error: Color): Color = when (phase) {
+    AppPhase.RECORDING -> RecordingRed
+    AppPhase.PAUSED -> Color(0xFF757575)
+    AppPhase.PROCESSING -> ProcessingAmber
+    AppPhase.ERROR -> error
+    AppPhase.IDLE, AppPhase.INSERTING -> idle
+}
+
+/** The look of the circle, shared with the preview in Settings. */
+internal fun Modifier.bubbleFace(color: Color, opacity: Float): Modifier =
+    alpha(opacity)
+        .shadow(4.dp, CircleShape)
+        .background(color, CircleShape)
+
+internal fun bubbleIconSize(bubbleSizeDp: Int) = (bubbleSizeDp * 30 / 64).dp
+
 @Composable
 private fun DictationBubble(
     phase: AppPhase,
@@ -141,14 +157,7 @@ private fun DictationBubble(
     onDragEnd: () -> Unit
 ) {
     val bgColor by animateColorAsState(
-        targetValue = when (phase) {
-            AppPhase.RECORDING -> RecordingRed
-            AppPhase.PAUSED -> Color(0xFF757575)
-            AppPhase.PROCESSING -> ProcessingAmber
-            AppPhase.INSERTING -> ParakeetGreen
-            AppPhase.ERROR -> MaterialTheme.colorScheme.error
-            AppPhase.IDLE -> Color(bubbleColorArgb)
-        },
+        targetValue = bubbleColorFor(phase, Color(bubbleColorArgb), MaterialTheme.colorScheme.error),
         label = "bubbleColor"
     )
 
@@ -182,7 +191,7 @@ private fun DictationBubble(
     val visibleSize = bubbleSizeDp.dp
     // Keep a fixed padding around the visible bubble for the pulsation.
     val containerSize = (bubbleSizeDp + BUBBLE_PADDING_DP * 2).dp
-    val iconSize = (bubbleSizeDp * 30 / 64).dp
+    val iconSize = bubbleIconSize(bubbleSizeDp)
 
     Box(
         modifier = Modifier.size(containerSize),
@@ -192,9 +201,7 @@ private fun DictationBubble(
             modifier = Modifier
                 .size(visibleSize)
                 .scale(animScale)
-                .alpha(bubbleOpacity)
-                .shadow(4.dp, CircleShape)
-                .background(bgColor, CircleShape)
+                .bubbleFace(bgColor, bubbleOpacity)
                 .pointerInput(Unit) {
                     coroutineScope {
                         awaitPointerEventScope {

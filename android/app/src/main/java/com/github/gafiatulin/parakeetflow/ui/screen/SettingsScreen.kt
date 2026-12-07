@@ -3,64 +3,66 @@ package com.github.gafiatulin.parakeetflow.ui.screen
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.github.gafiatulin.parakeetflow.BuildConfig
-import com.github.gafiatulin.parakeetflow.core.model.AsrModel
-import com.github.gafiatulin.parakeetflow.core.model.MdContentMode
 import com.github.gafiatulin.parakeetflow.core.model.ModelStatus
 import com.github.gafiatulin.parakeetflow.service.DictationService
-import com.github.gafiatulin.parakeetflow.ui.component.ModelStatusCard
 import com.github.gafiatulin.parakeetflow.viewmodel.AppViewModel
-import com.github.gafiatulin.parakeetflow.update.UpdateChecker
 import com.github.gafiatulin.parakeetflow.viewmodel.SettingsViewModel
-import kotlinx.coroutines.launch
+
+/** The settings groups, each on its own page. */
+enum class SettingsGroup(val title: String, val route: String, val icon: ImageVector) {
+    MODELS("Models", "settings/models", Icons.Default.Memory),
+    PROCESSING("Processing", "settings/processing", Icons.Default.AutoFixHigh),
+    BUBBLE("Bubble", "settings/bubble", Icons.Default.Mic),
+    EXPORT("Transcript export", "settings/export", Icons.Default.Description),
+    FEEDBACK("Feedback", "settings/feedback", Icons.Default.Vibration),
+    ABOUT("About", "settings/about", Icons.Default.Info)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     onNavigateToHistory: () -> Unit,
     onNavigateToPermissions: () -> Unit,
-    onNavigateToOnboarding: () -> Unit,
-    appViewModel: AppViewModel = hiltViewModel(),
-    settingsViewModel: SettingsViewModel = hiltViewModel()
+    onNavigateToGroup: (SettingsGroup) -> Unit,
+    appViewModel: AppViewModel,
+    settingsViewModel: SettingsViewModel
 ) {
     val context = LocalContext.current
     val settings by settingsViewModel.settings.collectAsState()
     val asrStatus by appViewModel.asrStatus.collectAsState()
     val llmStatus by appViewModel.llmStatus.collectAsState()
-    val selectedAsrModel by appViewModel.selectedAsrModel.collectAsState()
-    val scope = rememberCoroutineScope()
-    var updateAvailable by remember { mutableStateOf<UpdateChecker.AvailableUpdate?>(null) }
-    var updateError by remember { mutableStateOf<String?>(null) }
 
     // Re-check permissions on resume (returning from system settings)
     var refreshKey by remember { mutableIntStateOf(0) }
@@ -120,43 +122,9 @@ fun SettingsScreen(
         context.startForegroundService(intent)
     }
 
-    fun reloadService() {
-        context.startService(Intent(context, DictationService::class.java).apply {
-            action = DictationService.ACTION_RELOAD
-        })
-    }
-
-    val exportFolderLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        uri?.let {
-            context.contentResolver.takePersistableUriPermission(
-                it,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-            settingsViewModel.setExportFolderUri(it.toString())
-        }
-    }
-
-    val audioFolderLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        uri?.let {
-            context.contentResolver.takePersistableUriPermission(
-                it,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-            settingsViewModel.setAudioFolderUri(it.toString())
-        }
-    }
-
-    fun refreshBubble() {
-        context.startService(Intent(context, DictationService::class.java).apply {
-            action = DictationService.ACTION_REFRESH_BUBBLE
-        })
-    }
-
     Scaffold(
+        // Same tone as the list rows, which would otherwise show as bands.
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
                 title = { Text("SirSay") },
@@ -228,439 +196,44 @@ fun SettingsScreen(
                 }
             }
 
-            // Models
-            Text(
-                "Models",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-
-            Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Speech Recognition", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "${selectedAsrModel.description} (${selectedAsrModel.sizeLabel})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        AsrModel.entries.forEachIndexed { index, model ->
-                            SegmentedButton(
-                                selected = selectedAsrModel == model,
-                                onClick = {
-                                    appViewModel.selectAsrModel(model)
-                                    reloadService()
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = AsrModel.entries.size
-                                )
-                            ) {
-                                Text(model.displayName.removePrefix("Parakeet TDT 0.6B "))
-                            }
-                        }
+            SettingsGroup.entries.forEach { group ->
+                val summary = when (group) {
+                    SettingsGroup.MODELS ->
+                        "Speech: ${statusLabel(asrStatus)}, cleanup: ${statusLabel(llmStatus)}"
+                    SettingsGroup.PROCESSING -> {
+                        val cleanup = settings.llmEnabled && llmStatus is ModelStatus.Ready
+                        "AI cleanup ${onOff(cleanup)}, filler filter ${onOff(settings.fillerFilterEnabled)}"
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    when (val status = asrStatus) {
-                        is ModelStatus.NotDownloaded -> {
-                            Button(onClick = { appViewModel.downloadAsrModel() }) { Text("Download") }
-                        }
-                        is ModelStatus.Downloading -> {
-                            LinearProgressIndicator(
-                                progress = { status.progress },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "${(status.progress * 100).toInt()}%",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                TextButton(onClick = { appViewModel.cancelAsrDownload() }) { Text("Cancel") }
-                            }
-                        }
-                        is ModelStatus.Ready -> {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("\u2713 Ready", color = MaterialTheme.colorScheme.primary)
-                                TextButton(onClick = { appViewModel.deleteAsrModel() }) {
-                                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-                        is ModelStatus.Error -> {
-                            Text(
-                                "Error: ${status.message}",
-                                color = MaterialTheme.colorScheme.error
-                            )
-                            TextButton(onClick = { appViewModel.downloadAsrModel() }) { Text("Retry") }
-                        }
-                    }
+                    SettingsGroup.BUBBLE ->
+                        "${settings.bubbleSizeDp} dp, ${(settings.bubbleOpacity * 100).toInt()}% opacity"
+                    SettingsGroup.EXPORT ->
+                        if (settings.mdExportEnabled) "Markdown to ${folderLabel(settings.exportFolderUri)}"
+                        else "Off"
+                    SettingsGroup.FEEDBACK ->
+                        "Haptic ${onOff(settings.hapticFeedback)}, audio ${onOff(settings.audioFeedback)}"
+                    SettingsGroup.ABOUT -> "Version ${BuildConfig.VERSION_NAME}"
                 }
-            }
-
-            ModelStatusCard(
-                title = "Gemma 4 E2B",
-                description = "Text cleanup model (~2.6 GB)",
-                status = llmStatus,
-                onDownload = { appViewModel.downloadLlmModel() },
-                onCancel = { appViewModel.cancelLlmDownload() },
-                onDelete = { appViewModel.deleteLlmModel() }
-            )
-
-            // Settings toggles
-            Text(
-                "Processing",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-
-            val llmReady = llmStatus is ModelStatus.Ready
-            ListItem(
-                headlineContent = { Text("LLM Post-Processing") },
-                supportingContent = {
-                    Text(
-                        if (llmReady) "Clean up grammar and punctuation with AI"
-                        else "Download LLM model first"
-                    )
-                },
-                trailingContent = {
-                    Switch(
-                        checked = settings.llmEnabled && llmReady,
-                        enabled = llmReady,
-                        onCheckedChange = {
-                            settingsViewModel.setLlmEnabled(it)
-                            reloadService()
-                        }
-                    )
-                }
-            )
-            ListItem(
-                headlineContent = { Text("LLM on GPU") },
-                supportingContent = { Text("Faster but uses more battery") },
-                trailingContent = {
-                    Switch(
-                        checked = settings.llmGpu,
-                        enabled = settings.llmEnabled && llmReady,
-                        onCheckedChange = {
-                            settingsViewModel.setLlmGpu(it)
-                            reloadService()
-                        }
-                    )
-                }
-            )
-            ListItem(
-                headlineContent = { Text("Filler Word Filter") },
-                supportingContent = { Text("Remove um, uh, er, etc.") },
-                trailingContent = {
-                    Switch(
-                        checked = settings.fillerFilterEnabled,
-                        onCheckedChange = {
-                            settingsViewModel.setFillerFilterEnabled(it)
-                            reloadService()
-                        }
-                    )
-                }
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-            Text(
-                "Bubble",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-
-            ListItem(
-                headlineContent = { Text("Lingering Bubble") },
-                supportingContent = { Text("Keep bubble visible when no text field is focused") },
-                trailingContent = {
-                    Switch(
-                        checked = settings.lingeringBubble,
-                        onCheckedChange = { settingsViewModel.setLingeringBubble(it) }
-                    )
-                }
-            )
-
-            // Bubble size
-            var sizeSlider by remember(settings.bubbleSizeDp) {
-                mutableFloatStateOf(settings.bubbleSizeDp.toFloat())
-            }
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Text("Bubble size: ${sizeSlider.toInt()} dp", style = MaterialTheme.typography.bodyMedium)
-                Slider(
-                    value = sizeSlider,
-                    onValueChange = { sizeSlider = it },
-                    onValueChangeFinished = {
-                        settingsViewModel.setBubbleSizeDp(sizeSlider.toInt())
-                        refreshBubble()
-                    },
-                    valueRange = 48f..96f
-                )
-            }
-
-            // Bubble opacity
-            var opacitySlider by remember(settings.bubbleOpacity) {
-                mutableFloatStateOf(settings.bubbleOpacity)
-            }
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Text("Bubble opacity: ${(opacitySlider * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
-                Slider(
-                    value = opacitySlider,
-                    onValueChange = { opacitySlider = it },
-                    onValueChangeFinished = {
-                        settingsViewModel.setBubbleOpacity(opacitySlider)
-                        refreshBubble()
-                    },
-                    valueRange = 0.3f..1f
-                )
-            }
-
-            // Bubble color
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Text("Bubble color", style = MaterialTheme.typography.bodyMedium)
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    BUBBLE_COLOR_PRESETS.forEach { argb ->
-                        val selected = settings.bubbleColor == argb
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(argb), CircleShape)
-                                .border(
-                                    width = if (selected) 3.dp else 1.dp,
-                                    color = if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outlineVariant,
-                                    shape = CircleShape
-                                )
-                                .clickable {
-                                    settingsViewModel.setBubbleColor(argb)
-                                    refreshBubble()
-                                }
-                        )
-                    }
-                }
-            }
-
-            ListItem(
-                headlineContent = { Text("Controls beside bubble") },
-                supportingContent = { Text("Show pause/cancel left or right of the bubble by edge, instead of below") },
-                trailingContent = {
-                    Switch(
-                        checked = settings.bubbleControlsBeside,
-                        onCheckedChange = {
-                            settingsViewModel.setBubbleControlsBeside(it)
-                            refreshBubble()
-                        }
-                    )
-                }
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-            Text(
-                "Transcript Export",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-
-            ListItem(
-                headlineContent = { Text("Save transcripts as Markdown") },
-                supportingContent = { Text("Write a .md file to a folder you choose") },
-                trailingContent = {
-                    Switch(
-                        checked = settings.mdExportEnabled,
-                        onCheckedChange = { settingsViewModel.setMdExportEnabled(it) }
-                    )
-                }
-            )
-
-            ListItem(
-                headlineContent = { Text("Export folder") },
-                supportingContent = { Text(folderLabel(settings.exportFolderUri)) },
-                trailingContent = {
-                    OutlinedButton(onClick = { exportFolderLauncher.launch(null) }) {
-                        Text("Choose")
-                    }
-                }
-            )
-
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text("Markdown content", style = MaterialTheme.typography.titleSmall)
-                Spacer(modifier = Modifier.height(8.dp))
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    val modes = MdContentMode.entries
-                    modes.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            selected = settings.mdContentMode == mode,
-                            onClick = { settingsViewModel.setMdContentMode(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size)
-                        ) {
-                            Text(
-                                when (mode) {
-                                    MdContentMode.FINAL -> "Final"
-                                    MdContentMode.RAW -> "Raw ASR"
-                                    MdContentMode.FULL -> "Full"
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-            ListItem(
-                headlineContent = { Text("Include metadata header") },
-                supportingContent = { Text("YAML frontmatter with date, app, duration, and timings") },
-                trailingContent = {
-                    Switch(
-                        checked = settings.mdFrontmatter,
-                        onCheckedChange = { settingsViewModel.setMdFrontmatter(it) }
-                    )
-                }
-            )
-
-            ListItem(
-                headlineContent = { Text("Also save audio (WAV)") },
-                supportingContent = { Text("Store the raw recording alongside the transcript") },
-                trailingContent = {
-                    Switch(
-                        checked = settings.audioExportEnabled,
-                        onCheckedChange = { settingsViewModel.setAudioExportEnabled(it) }
-                    )
-                }
-            )
-
-            if (settings.audioExportEnabled) {
                 ListItem(
-                    headlineContent = { Text("Audio folder") },
-                    supportingContent = {
-                        Text(
-                            if (settings.audioFolderUri.isBlank()) "Same as export folder"
-                            else folderLabel(settings.audioFolderUri)
-                        )
+                    modifier = Modifier.clickable { onNavigateToGroup(group) },
+                    leadingContent = {
+                        Icon(group.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     },
+                    headlineContent = { Text(group.title) },
+                    supportingContent = { Text(summary) },
                     trailingContent = {
-                        OutlinedButton(onClick = { audioFolderLauncher.launch(null) }) {
-                            Text("Choose")
-                        }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                     }
                 )
             }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-            Text(
-                "Feedback",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-
-            ListItem(
-                headlineContent = { Text("Haptic Feedback") },
-                trailingContent = {
-                    Switch(
-                        checked = settings.hapticFeedback,
-                        onCheckedChange = { settingsViewModel.setHapticFeedback(it) }
-                    )
-                }
-            )
-            ListItem(
-                headlineContent = { Text("Audio Feedback") },
-                trailingContent = {
-                    Switch(
-                        checked = settings.audioFeedback,
-                        onCheckedChange = { settingsViewModel.setAudioFeedback(it) }
-                    )
-                }
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-            Text(
-                "About",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-            ListItem(
-                headlineContent = { Text("Version") },
-                supportingContent = { Text(BuildConfig.VERSION_NAME) }
-            )
-            ListItem(
-                headlineContent = { Text("Check for updates") },
-                supportingContent = { Text("Uses the latest GitHub release") },
-                trailingContent = {
-                    Button(onClick = {
-                        scope.launch {
-                            UpdateChecker.check(BuildConfig.VERSION_NAME)
-                                .onSuccess { updateAvailable = it }
-                                .onFailure { updateError = it.message ?: "Update check failed" }
-                        }
-                    }) {
-                        Text("Check")
-                    }
-                }
-            )
         }
-    }
-
-    updateAvailable?.let { update ->
-        AlertDialog(
-            onDismissRequest = { updateAvailable = null },
-            title = { Text("Update available") },
-            text = { Text("ParakeetFlow ${update.version} is available. You have ${BuildConfig.VERSION_NAME}.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    updateAvailable = null
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.url)))
-                }) { Text("Download") }
-            },
-            dismissButton = {
-                TextButton(onClick = { updateAvailable = null }) { Text("Later") }
-            }
-        )
-    }
-
-    updateError?.let { message ->
-        AlertDialog(
-            onDismissRequest = { updateError = null },
-            title = { Text("Couldn't check for updates") },
-            text = { Text(message) },
-            confirmButton = {
-                TextButton(onClick = { updateError = null }) { Text("OK") }
-            }
-        )
     }
 }
 
-/** Preset idle-bubble colors (packed ARGB), offered as swatches in Settings. */
-private val BUBBLE_COLOR_PRESETS = listOf(
-    0xFF4F46E5.toInt(), // indigo (default)
-    0xFF4CAF50.toInt(), // green
-    0xFF2196F3.toInt(), // blue
-    0xFF9C27B0.toInt(), // purple
-    0xFFF44336.toInt(), // red
-    0xFFFF9800.toInt(), // orange
-    0xFF009688.toInt(), // teal
-    0xFF607D8B.toInt(), // blue gray
-    0xFF000000.toInt()  // black
-)
+private fun onOff(enabled: Boolean) = if (enabled) "on" else "off"
 
-/** Human-readable label for a persisted SAF tree URI. */
-private fun folderLabel(uriString: String): String {
-    if (uriString.isBlank()) return "No folder selected"
-    val lastSegment = Uri.parse(uriString).lastPathSegment ?: return "Selected folder"
-    val decoded = Uri.decode(lastSegment)
-    return decoded.substringAfter(':', decoded)
+private fun statusLabel(status: ModelStatus) = when (status) {
+    is ModelStatus.Ready -> "ready"
+    is ModelStatus.Downloading -> "${(status.progress * 100).toInt()}%"
+    is ModelStatus.NotDownloaded -> "not downloaded"
+    is ModelStatus.Error -> "error"
 }
