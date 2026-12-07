@@ -2,6 +2,7 @@ package com.github.gafiatulin.parakeetflow
 
 import com.github.gafiatulin.parakeetflow.core.util.CustomWords
 import com.github.gafiatulin.parakeetflow.core.util.FillerWordFilter
+import com.github.gafiatulin.parakeetflow.core.util.WordRule
 import com.github.gafiatulin.parakeetflow.llm.PromptBuilder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -29,6 +30,18 @@ class CleanupCasesTest {
 
     private fun JsonObject.string(key: String) = getValue(key).jsonPrimitive.content
 
+    private fun JsonObject.words() = this["words"]?.jsonArray.orEmpty().map { pair ->
+        val (heard, write) = pair.jsonArray.map { it.jsonPrimitive.content }
+        WordRule(heard, write)
+    }
+
+    @Test
+    fun `user words survive being stored`() {
+        val rules = listOf(WordRule("a, b", "C++"), WordRule("d", "E"))
+        assertEquals(rules, CustomWords.decode(CustomWords.encode(rules)))
+        assertEquals(emptyList<WordRule>(), CustomWords.decode(""))
+    }
+
     // Mirrors the order in DictationOrchestrator.
     private fun skips(input: String): Boolean {
         val raw = CustomWords.apply(input)
@@ -45,7 +58,7 @@ class CleanupCasesTest {
         assertEquals(
             it.string("id"),
             it.string("expected"),
-            FillerWordFilter.filter(CustomWords.apply(it.string("input")))
+            FillerWordFilter.filter(CustomWords.apply(it.string("input"), it.words()))
         )
     }
 

@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
@@ -58,7 +59,7 @@ private enum class Moment(val label: String, val isBubble: Boolean) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LookScreen(settingsViewModel: SettingsViewModel) {
+fun LookScreen(onBack: () -> Unit, settingsViewModel: SettingsViewModel) {
     val context = LocalContext.current
     val settings by settingsViewModel.settings.collectAsState()
     var moment by rememberSaveable { mutableStateOf(Moment.WAITING) }
@@ -90,7 +91,16 @@ fun LookScreen(settingsViewModel: SettingsViewModel) {
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
-        topBar = { TopAppBar(title = { Text("Look") }) }
+        topBar = {
+            TopAppBar(
+                title = { Text("Look") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             // Outside the scroll, so the preview stays in view while editing.

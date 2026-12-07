@@ -17,6 +17,9 @@
     { "id": "keeps-emergency-room", "check": "text", "input": "He is in the ER", "expected": "He is in the ER" },
     { "id": "punctuation-untouched", "check": "text", "input": "Use a tool, e.g., adb", "expected": "Use a tool, e.g., adb" },
 
+    { "id": "word-user-rule", "check": "text", "words": [["jon, john", "Joan"]], "input": "Ask John and jon.", "expected": "Ask Joan and Joan." },
+    { "id": "word-user-longest-one-pass", "check": "text", "words": [["sir say", "SirSay"], ["sir", "Sir"], ["SirSay", "no"]], "input": "sir say it, sir", "expected": "SirSay it, Sir" },
+    { "id": "word-user-wins", "check": "text", "words": [["circe", "Circe"]], "input": "circe wrote it", "expected": "Circe wrote it" },
     { "id": "word-circe", "check": "text", "input": "Circe is running.", "expected": "SirSay is running." },
     { "id": "word-cersei", "check": "text", "input": "Open cersei's settings", "expected": "Open SirSay's settings" },
     { "id": "word-after-filler", "check": "text", "input": "Um, circe works", "expected": "SirSay works" },

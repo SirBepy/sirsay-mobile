@@ -19,6 +19,8 @@ The rules are written for English.
 
 Whole words only, any letter case. This is an exact list, not fuzzy matching, so it runs even when the filler filter is off. A person who really means Circe or Cersei gets SirSay.
 
+The user can add their own rules ("when it hears X, write Y"). They follow the same matching, several spellings can be separated by commas, all rules apply in one pass with the longest spelling first, and a user rule wins over the built-in one.
+
 ## 2. Filler words and stutters
 
 Always delete only these sounds: **um, uh, erm, ah, er**. A hyphenated word ("uh-huh", "uh-oh") and "ER" in capitals are kept.

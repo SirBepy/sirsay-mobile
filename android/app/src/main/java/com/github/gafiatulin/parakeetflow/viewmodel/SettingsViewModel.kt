@@ -2,6 +2,7 @@ package com.github.gafiatulin.parakeetflow.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.gafiatulin.parakeetflow.core.util.WordRule
 import com.github.gafiatulin.parakeetflow.core.model.MdContentMode
 import com.github.gafiatulin.parakeetflow.core.model.UserSettings
 import com.github.gafiatulin.parakeetflow.core.preferences.PreferencesDataStore
@@ -70,6 +71,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setBubbleOpacity(opacity: Float) {
         viewModelScope.launch { preferencesDataStore.setBubbleOpacity(opacity) }
+    }
+
+    fun setCustomWords(rules: List<WordRule>) {
+        viewModelScope.launch { preferencesDataStore.setCustomWords(rules) }
     }
 
     fun setBubbleControlsBeside(beside: Boolean) {

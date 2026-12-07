@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -54,7 +54,7 @@ import kotlinx.coroutines.flow.collectLatest
 
 /** The bottom tabs, left to right. The app opens on the middle one. */
 private enum class Tab(val label: String, val route: String, val icon: ImageVector) {
-    LOOK("Look", "look", Icons.Default.Palette),
+    WORDS("Words", "words", Icons.Default.Spellcheck),
     HISTORY("History", "history", Icons.Default.History),
     SETTINGS("Settings", "settings", Icons.Default.Settings)
 }
@@ -171,8 +171,11 @@ class MainActivity : ComponentActivity() {
                                 appViewModel = appViewModel
                             )
                         }
-                        composable(Tab.LOOK.route) {
-                            LookScreen(settingsViewModel)
+                        composable(Tab.WORDS.route) {
+                            WordsScreen(settingsViewModel)
+                        }
+                        composable(SettingsGroup.LOOK.route) {
+                            LookScreen(back, settingsViewModel)
                         }
                         composable(Tab.SETTINGS.route) {
                             SettingsScreen(

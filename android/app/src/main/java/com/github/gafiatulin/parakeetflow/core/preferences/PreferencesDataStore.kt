@@ -15,6 +15,8 @@ import com.github.gafiatulin.parakeetflow.core.model.DEFAULT_RECORDING_COLOR
 import com.github.gafiatulin.parakeetflow.core.model.DEFAULT_TRANSCRIBING_COLOR
 import com.github.gafiatulin.parakeetflow.core.model.MdContentMode
 import com.github.gafiatulin.parakeetflow.core.model.UserSettings
+import com.github.gafiatulin.parakeetflow.core.util.CustomWords
+import com.github.gafiatulin.parakeetflow.core.util.WordRule
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -45,6 +47,7 @@ class PreferencesDataStore @Inject constructor(
         val RECORDING_COLOR = intPreferencesKey("recording_color")
         val TRANSCRIBING_COLOR = intPreferencesKey("transcribing_color")
         val WORDS_COLOR = intPreferencesKey("words_color")
+        val CUSTOM_WORDS = stringPreferencesKey("custom_words")
         val BUBBLE_CONTROLS_BESIDE = booleanPreferencesKey("bubble_controls_beside")
         val MD_EXPORT_ENABLED = booleanPreferencesKey("md_export_enabled")
         val EXPORT_FOLDER_URI = stringPreferencesKey("export_folder_uri")
@@ -75,6 +78,7 @@ class PreferencesDataStore @Inject constructor(
             recordingColor = prefs[Keys.RECORDING_COLOR] ?: DEFAULT_RECORDING_COLOR,
             transcribingColor = prefs[Keys.TRANSCRIBING_COLOR] ?: DEFAULT_TRANSCRIBING_COLOR,
             wordsColor = prefs[Keys.WORDS_COLOR] ?: DEFAULT_BUBBLE_COLOR,
+            customWords = CustomWords.decode(prefs[Keys.CUSTOM_WORDS].orEmpty()),
             bubbleControlsBeside = prefs[Keys.BUBBLE_CONTROLS_BESIDE] ?: true,
             mdExportEnabled = prefs[Keys.MD_EXPORT_ENABLED] ?: false,
             exportFolderUri = prefs[Keys.EXPORT_FOLDER_URI] ?: "",
@@ -148,6 +152,10 @@ class PreferencesDataStore @Inject constructor(
 
     suspend fun setWordsColor(color: Int) {
         context.dataStore.edit { it[Keys.WORDS_COLOR] = color }
+    }
+
+    suspend fun setCustomWords(rules: List<WordRule>) {
+        context.dataStore.edit { it[Keys.CUSTOM_WORDS] = CustomWords.encode(rules) }
     }
 
     suspend fun setBubbleOpacity(opacity: Float) {

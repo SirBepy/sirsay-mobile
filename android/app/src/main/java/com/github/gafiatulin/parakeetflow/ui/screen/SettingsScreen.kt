@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.*
@@ -23,6 +24,7 @@ import com.github.gafiatulin.parakeetflow.viewmodel.SettingsViewModel
 
 /** The settings groups, each on its own page. */
 enum class SettingsGroup(val title: String, val route: String, val icon: ImageVector) {
+    LOOK("Look", "settings/look", Icons.Default.Palette),
     MODELS("Models", "settings/models", Icons.Default.Memory),
     PROCESSING("Processing", "settings/processing", Icons.Default.AutoFixHigh),
     EXPORT("Transcript export", "settings/export", Icons.Default.Description),
@@ -55,6 +57,7 @@ fun SettingsScreen(
         ) {
             SettingsGroup.entries.forEach { group ->
                 val summary = when (group) {
+                    SettingsGroup.LOOK -> "Bubble colours, size and behaviour"
                     SettingsGroup.MODELS ->
                         "Speech: ${statusLabel(asrStatus)}, cleanup: ${statusLabel(llmStatus)}"
                     SettingsGroup.PROCESSING -> {

@@ -271,15 +271,14 @@ class DictationOrchestrator @Inject constructor(
                 }
                 val asrMillis = System.currentTimeMillis() - processingStart
                 pipelineLog.add("chunks=${transcript.chunkSizes} doneAtStop=$doneAtStop asrDir=${modelManager.getAsrModelDir().name}")
-                val rawText = CustomWords.apply(transcript.text)
+                val settings = preferencesDataStore.settings.first()
+                val rawText = CustomWords.apply(transcript.text, settings.customWords)
                 if (rawText.isBlank()) {
                     pipelineLog.add("end: empty transcription")
                     serviceBridge.updatePhase(AppPhase.IDLE)
                     return@launch
                 }
                 Log.d(TAG, "Raw transcription: $rawText")
-
-                val settings = preferencesDataStore.settings.first()
 
                 // 3. Filter filler words
                 val filteredText = if (settings.fillerFilterEnabled) {
