@@ -7,6 +7,15 @@ import javax.inject.Singleton
 @Singleton
 class PromptBuilder @Inject constructor() {
 
+    private companion object {
+        const val SKIP_MAX_WORDS = 8
+        val NEEDS_CLEANUP = setOf(
+            "um", "uh", "erm", "like", "know", "mean", "no", "actually", "wait", "sorry",
+            "scratch", "rather", "instead", "first", "firstly", "second", "third",
+            "ovaj", "zapravo", "mislim", "ne", "prvo", "drugo"
+        )
+    }
+
     // Small models treat bare input as a chat message and answer it, so the
     // transcript is wrapped in tags and the examples show greetings and
     // questions coming back unanswered.
@@ -48,6 +57,15 @@ class PromptBuilder @Inject constructor() {
             appendLine("<transcript>first buy milk second call mom third book the flight</transcript>")
             append("1. Buy milk\n2. Call Mom\n3. Book the flight")
         }
+    }
+
+    // Parakeet already punctuates, so a short message with no filler, self-correction,
+    // list or stutter has nothing for the model to change.
+    fun canSkipCleanup(rawText: String): Boolean {
+        val words = Regex("[\\p{L}\\p{N}']+").findAll(rawText.lowercase()).map { it.value }.toList()
+        if (words.size > SKIP_MAX_WORDS) return false
+        if (words.any { it in NEEDS_CLEANUP }) return false
+        return words.zipWithNext().none { (a, b) -> a == b }
     }
 
     // True when the model replied to the transcript instead of cleaning it:

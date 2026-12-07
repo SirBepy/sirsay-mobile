@@ -15,6 +15,7 @@ import com.github.gafiatulin.parakeetflow.feedback.FeedbackManager
 import com.github.gafiatulin.parakeetflow.history.HistoryRepository
 import com.github.gafiatulin.parakeetflow.insertion.TextInserter
 import com.github.gafiatulin.parakeetflow.llm.PostProcessor
+import com.github.gafiatulin.parakeetflow.llm.PromptBuilder
 import com.github.gafiatulin.parakeetflow.model.ModelManager
 import com.github.gafiatulin.parakeetflow.service.ServiceBridge
 import java.util.UUID
@@ -26,6 +27,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -47,6 +50,7 @@ class DictationOrchestrator @Inject constructor(
     private val audioCaptureManager: AudioCaptureManager,
     private val transcriptionEngine: TranscriptionEngine,
     private val postProcessor: PostProcessor,
+    private val promptBuilder: PromptBuilder,
     private val contextReader: ContextReader,
     private val textInserter: TextInserter,
     private val serviceBridge: ServiceBridge,
@@ -70,12 +74,20 @@ class DictationOrchestrator @Inject constructor(
     private var chunkSession: ChunkTranscriptionSession? = null
     private var injectedSamples: FloatArray? = null
 
+    // Two parallel LLM loads get the app killed for memory.
+    private val llmInitLock = Mutex()
+
     /** Runs the whole pipeline on pre-recorded audio instead of the microphone (self-test). */
     fun processTestAudio(samples: FloatArray) {
         if (isRecording) return
         injectedSamples = samples
         isRecording = true
-        stopRecordingAndProcess()
+        scope.launch {
+            // ASR before LLM, the same load order as a started service.
+            initializeEngine()
+            warmUpCleanup()
+            stopRecordingAndProcess()
+        }
     }
 
     /**
@@ -119,8 +131,13 @@ class DictationOrchestrator @Inject constructor(
         return success
     }
 
-    private suspend fun initializeLlm() {
-        if (postProcessor.isReady) return
+    /** Loads the cleanup model while the user is still speaking. */
+    private suspend fun warmUpCleanup() {
+        if (preferencesDataStore.settings.first().llmEnabled) initializeLlm()
+    }
+
+    private suspend fun initializeLlm() = llmInitLock.withLock {
+        if (postProcessor.isReady) return@withLock
         val llmPath = modelManager.getLlmModelPath()
         if (java.io.File(llmPath).exists()) {
             val useGpu = preferencesDataStore.settings.first().llmGpu
@@ -162,6 +179,7 @@ class DictationOrchestrator @Inject constructor(
                 }
             }
             scope.launch { feedbackManager.onRecordingStart() }
+            if (transcriptionEngine.isReady) scope.launch { warmUpCleanup() }
             Log.i(TAG, "Recording started")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start recording", e)
@@ -301,7 +319,10 @@ class DictationOrchestrator @Inject constructor(
 
                 // 5. LLM post-processing (if enabled and available)
                 val llmStart = System.currentTimeMillis()
-                val cleanedText = if (settings.llmEnabled && postProcessor.isReady) {
+                val skipCleanup = filteredText == rawText && promptBuilder.canSkipCleanup(rawText)
+                val cleanedText = if (settings.llmEnabled && !skipCleanup) {
+                    // Waits out a model that is still loading instead of inserting raw text.
+                    initializeLlm()
                     postProcessor.cleanup(filteredText, appContext)
                 } else {
                     filteredText
@@ -309,7 +330,7 @@ class DictationOrchestrator @Inject constructor(
                 val llmMillis = System.currentTimeMillis() - llmStart
                 Log.d(TAG, "Cleaned text: $cleanedText")
 
-                pipelineLog.add("asr=${asrMillis}ms llm=${llmMillis}ms llmReady=${postProcessor.isReady}")
+                pipelineLog.add("asr=${asrMillis}ms llm=${llmMillis}ms llmReady=${postProcessor.isReady} skipped=$skipCleanup")
                 // Real dictations never reach this file; only self-test audio does.
                 if (isTest) pipelineLog.add("raw=[$rawText] cleaned=[$cleanedText]")
 

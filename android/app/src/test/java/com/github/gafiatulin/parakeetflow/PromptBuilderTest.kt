@@ -55,4 +55,21 @@ class PromptBuilderTest {
         )
         assertFalse(promptBuilder.looksLikeAnswer("yeah", "Yeah."))
     }
+
+    @Test
+    fun `short clean messages skip cleanup`() {
+        assertTrue(promptBuilder.canSkipCleanup("Hello, how are you?"))
+        assertTrue(promptBuilder.canSkipCleanup("Sounds good, see you tomorrow."))
+    }
+
+    @Test
+    fun `corrections lists fillers stutters and long text are cleaned`() {
+        listOf(
+            "At 4. No, 5.",
+            "First milk. Second bread.",
+            "I mean Tuesday.",
+            "The the meeting moved.",
+            "I wonder if this is going to work fine today."
+        ).forEach { assertFalse(it, promptBuilder.canSkipCleanup(it)) }
+    }
 }
