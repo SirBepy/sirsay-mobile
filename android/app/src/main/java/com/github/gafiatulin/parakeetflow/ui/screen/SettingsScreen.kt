@@ -307,8 +307,8 @@ fun SettingsScreen(
             }
 
             ModelStatusCard(
-                title = "Qwen3 0.6B",
-                description = "Text cleanup model (~614 MB)",
+                title = "Gemma 4 E2B",
+                description = "Text cleanup model (~2.6 GB)",
                 status = llmStatus,
                 onDownload = { appViewModel.downloadLlmModel() },
                 onCancel = { appViewModel.cancelLlmDownload() },

@@ -83,7 +83,7 @@ class PostProcessor @Inject constructor(
         }
 
         try {
-            val result = withTimeoutOrNull(15_000L) {
+            val result = withTimeoutOrNull(30_000L) {
                 val systemPrompt = promptBuilder.buildSystemPrompt(appContext)
 
                 val convConfig = ConversationConfig(
@@ -97,14 +97,19 @@ class PostProcessor @Inject constructor(
                 )
 
                 engine!!.createConversation(convConfig).use { conv ->
-                    // Strip Qwen3 thinking tags if present
-                    conv.sendMessage(rawText).toString().trim()
+                    // Some models emit thinking tags even when asked not to.
+                    conv.sendMessage(promptBuilder.wrapTranscript(rawText)).toString().trim()
                         .replace(Regex("(?s)<think>.*?</think>\\s*"), "")
+                        .replace(Regex("</?transcript>"), "")
+                        .trim()
                 }
             }
 
             if (result.isNullOrBlank()) {
                 Log.w(TAG, "LLM timed out or returned empty, using raw text")
+                rawText
+            } else if (promptBuilder.looksLikeAnswer(rawText, result)) {
+                Log.w(TAG, "LLM answered instead of cleaning, using raw text")
                 rawText
             } else {
                 Log.d(TAG, "LLM cleanup: '$rawText' -> '$result'")

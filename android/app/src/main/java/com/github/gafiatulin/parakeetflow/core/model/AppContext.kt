@@ -4,5 +4,5 @@ data class AppContext(
     val packageName: String = "",
     val appLabel: String = "",
     val activityTitle: String = "",
-    val surroundingText: String = ""
+    val isPassword: Boolean = false
 )

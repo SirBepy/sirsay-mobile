@@ -55,7 +55,8 @@ class DictationOrchestrator @Inject constructor(
     private val preferencesDataStore: com.github.gafiatulin.parakeetflow.core.preferences.PreferencesDataStore,
     private val feedbackManager: FeedbackManager,
     private val transcriptExporter: TranscriptExporter,
-    private val vadSegmenter: SileroVadSegmenter
+    private val vadSegmenter: SileroVadSegmenter,
+    private val pipelineLog: PipelineLog
 ) {
     companion object {
         private const val TAG = "DictationOrchestrator"
@@ -67,6 +68,15 @@ class DictationOrchestrator @Inject constructor(
     @Volatile
     private var isRecording = false
     private var chunkSession: ChunkTranscriptionSession? = null
+    private var injectedSamples: FloatArray? = null
+
+    /** Runs the whole pipeline on pre-recorded audio instead of the microphone (self-test). */
+    fun processTestAudio(samples: FloatArray) {
+        if (isRecording) return
+        injectedSamples = samples
+        isRecording = true
+        stopRecordingAndProcess()
+    }
 
     /**
      * Initializes the ASR engine with models from ModelManager.
@@ -89,6 +99,7 @@ class DictationOrchestrator @Inject constructor(
 
         Log.i(TAG, "Initializing ASR engine from ${modelDir.absolutePath}")
         val success = transcriptionEngine.initialize(modelDir.absolutePath)
+        pipelineLog.add("ASR init ${modelDir.name} success=$success")
         if (success) {
             Log.i(TAG, "ASR engine initialized successfully")
         } else {
@@ -144,6 +155,7 @@ class DictationOrchestrator @Inject constructor(
             isRecording = true
             serviceBridge.updatePhase(AppPhase.RECORDING)
             audioCaptureManager.startCapture()
+            pipelineLog.add("recording started, asrReady=${transcriptionEngine.isReady} llmReady=${postProcessor.isReady}")
             if (transcriptionEngine.isReady) {
                 audioCaptureManager.currentSpeechSegments?.let { segments ->
                     chunkSession = ChunkTranscriptionSession(transcriptionEngine, segments, scope)
@@ -196,7 +208,10 @@ class DictationOrchestrator @Inject constructor(
                 feedbackManager.onRecordingStop()
 
                 // 1. Stop recording, get all accumulated audio samples
-                val samples = audioCaptureManager.stopCapture()
+                val isTest = injectedSamples != null
+                val samples = injectedSamples?.also { injectedSamples = null }
+                    ?: audioCaptureManager.stopCapture()
+                pipelineLog.add("stopped, test=$isTest samples=${samples.size} peak=${samples.maxOfOrNull { kotlin.math.abs(it) }}")
                 if (samples.isEmpty()) {
                     Log.d(TAG, "No audio samples captured")
                     chunkSession?.cancel()
@@ -218,12 +233,15 @@ class DictationOrchestrator @Inject constructor(
                         onlineChunks.segmentCount > 1 &&
                         onlineChunks.speechSamples >= samples.size / 2 &&
                         onlineChunks.text.isNotBlank() -> emptyList()
-                    vadSegments.isNotEmpty() -> vadSegments
-                    SpeechActivityDetector.containsSpeech(samples) -> listOf(samples)
+                    // The VAD can keep only a fraction of clear speech (seen: 0.26 s of
+                    // 7.4 s), so its cuts are trusted only when they cover most of the audio.
+                    vadSegments.sumOf { it.size } >= samples.size / 2 -> vadSegments
+                    vadSegments.isNotEmpty() ||
+                        SpeechActivityDetector.containsSpeech(samples) -> listOf(samples)
                     else -> emptyList()
                 }
                 if (speechSegments.isEmpty()) {
-                    Log.d(TAG, "Speech gate rejected silent capture")
+                    pipelineLog.add("end: speech gate rejected capture")
                     serviceBridge.updatePhase(AppPhase.IDLE)
                     return@launch
                 }
@@ -235,11 +253,12 @@ class DictationOrchestrator @Inject constructor(
                 if (!transcriptionEngine.isReady) {
                     Log.i(TAG, "Engine not ready, initializing...")
                     if (!initializeEngine()) {
-                        Log.e(TAG, "Transcription engine could not be initialized")
+                        pipelineLog.add("end: ASR engine could not initialize")
                         handleError()
                         return@launch
                     }
                 }
+                pipelineLog.add("segments=${speechSegments.map { it.size }} asrDir=${modelManager.getAsrModelDir().name}")
                 val asrStart = System.currentTimeMillis()
                 val rawText = if (onlineChunks != null &&
                     onlineChunks.segmentCount > 1 &&
@@ -260,7 +279,7 @@ class DictationOrchestrator @Inject constructor(
                 }
                 val asrMillis = System.currentTimeMillis() - asrStart
                 if (rawText.isBlank()) {
-                    Log.d(TAG, "Transcription produced empty text")
+                    pipelineLog.add("end: empty transcription")
                     serviceBridge.updatePhase(AppPhase.IDLE)
                     return@launch
                 }
@@ -290,6 +309,10 @@ class DictationOrchestrator @Inject constructor(
                 val llmMillis = System.currentTimeMillis() - llmStart
                 Log.d(TAG, "Cleaned text: $cleanedText")
 
+                pipelineLog.add("asr=${asrMillis}ms llm=${llmMillis}ms llmReady=${postProcessor.isReady}")
+                // Real dictations never reach this file; only self-test audio does.
+                if (isTest) pipelineLog.add("raw=[$rawText] cleaned=[$cleanedText]")
+
                 // 6. Insert text or copy to clipboard
                 serviceBridge.updatePhase(AppPhase.INSERTING)
                 val inserted = textInserter.insert(cleanedText)
@@ -310,18 +333,22 @@ class DictationOrchestrator @Inject constructor(
                     llmMillis = llmMillis,
                     totalMillis = System.currentTimeMillis() - processingStart
                 )
-                historyRepository.add(record)
+                // Text dictated into a password field is never stored.
+                if (!appContext.isPassword) {
+                    historyRepository.add(record)
 
-                // 8. Optional best-effort export without delaying idle.
-                scope.launch { transcriptExporter.export(record, samples, settings) }
+                    // 8. Optional best-effort export without delaying idle.
+                    scope.launch { transcriptExporter.export(record, samples, settings) }
+                }
 
                 serviceBridge.updatePhase(AppPhase.IDLE)
-                Log.i(TAG, "Dictation pipeline complete")
+                pipelineLog.add("end: done, inserted=$inserted")
 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Pipeline error", e)
+                pipelineLog.add("end: error ${e.javaClass.simpleName}: ${e.message}")
                 handleError()
             }
         }

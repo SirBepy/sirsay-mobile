@@ -51,7 +51,7 @@ class ContextReader @Inject constructor(
 
             // Find the currently focused input field for surrounding text
             focusedNode = rootNode.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            val surroundingText = focusedNode?.text?.toString() ?: ""
+            val isPassword = focusedNode?.isPassword == true
 
             // Get the active window title
             val activityTitle = try {
@@ -67,7 +67,7 @@ class ContextReader @Inject constructor(
                 packageName = packageName,
                 appLabel = appLabel,
                 activityTitle = activityTitle,
-                surroundingText = surroundingText
+                isPassword = isPassword
             )
         } catch (e: Exception) {
             Log.e(TAG, "Error reading context", e)

@@ -24,11 +24,11 @@ class ModelManager @Inject constructor(
     companion object {
         private const val TAG = "ModelManager"
         private const val MODELS_DIR = "models"
-        private const val LLM_MODEL_DIR = "qwen3-llm"
+        private const val LLM_MODEL_DIR = "gemma4-llm"
 
         private const val LLM_BASE_URL =
-            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main"
-        private const val LLM_MODEL_FILE = "Qwen3-0.6B.litertlm"
+            "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main"
+        private const val LLM_MODEL_FILE = "gemma-4-E2B-it.litertlm"
     }
 
     private val modelsDir: File
@@ -36,7 +36,17 @@ class ModelManager @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private val _selectedAsrModel = MutableStateFlow(AsrModel.PARAKEET_V2)
+    // The dictation service restarts in a fresh process after the system kills the app;
+    // without persisting the choice it falls back to a model that may not be downloaded.
+    private val modelPrefs by lazy {
+        context.getSharedPreferences("model_selection", Context.MODE_PRIVATE)
+    }
+
+    private val _selectedAsrModel = MutableStateFlow(
+        modelPrefs.getString("asr_model", null)
+            ?.let { name -> AsrModel.entries.firstOrNull { it.name == name } }
+            ?: AsrModel.PARAKEET_V2
+    )
     val selectedAsrModel: StateFlow<AsrModel> = _selectedAsrModel
 
     private val _asrStatusMap = MutableStateFlow(
@@ -61,6 +71,7 @@ class ModelManager @Inject constructor(
 
     fun selectAsrModel(model: AsrModel) {
         _selectedAsrModel.value = model
+        modelPrefs.edit().putString("asr_model", model.name).apply()
         // Only update if not currently downloading
         val current = _asrStatusMap.value[model]
         if (current !is ModelStatus.Downloading) {

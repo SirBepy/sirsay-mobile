@@ -267,6 +267,15 @@ private fun DictationBubble(
                 },
             contentAlignment = Alignment.Center
         ) {
+            // Transcription and cleanup can take several seconds; a spinning ring
+            // tells the user the text is still on its way.
+            if (phase == AppPhase.PROCESSING) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(visibleSize - 8.dp),
+                    color = Color.White,
+                    strokeWidth = 3.dp
+                )
+            }
             Icon(
                 imageVector = when (phase) {
                     AppPhase.RECORDING -> Icons.Default.Mic
