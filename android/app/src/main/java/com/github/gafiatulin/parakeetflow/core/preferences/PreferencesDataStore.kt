@@ -63,8 +63,8 @@ class PreferencesDataStore @Inject constructor(
             llmEnabled = prefs[Keys.LLM_ENABLED] ?: true,
             fillerFilterEnabled = prefs[Keys.FILLER_FILTER_ENABLED] ?: true,
             allowEmDashes = prefs[Keys.ALLOW_EM_DASHES] ?: false,
-            hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
-            audioFeedback = prefs[Keys.AUDIO_FEEDBACK] ?: true,
+            hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: false,
+            audioFeedback = prefs[Keys.AUDIO_FEEDBACK] ?: false,
             bubblePosition = BubblePosition(
                 x = prefs[Keys.BUBBLE_POSITION_X] ?: -1,
                 y = prefs[Keys.BUBBLE_POSITION_Y] ?: -1

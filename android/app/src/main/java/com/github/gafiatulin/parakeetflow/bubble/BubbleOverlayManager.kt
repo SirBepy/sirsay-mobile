@@ -87,6 +87,7 @@ class BubbleOverlayManager @Inject constructor() {
     private val onRightEdge = mutableStateOf(false)
     private var controlsBeside = true
     private var controlsInsetPx = 0
+    private var hapticsEnabled = false
 
     private var screenWidth = 0
     private var screenHeight = 0
@@ -118,6 +119,7 @@ class BubbleOverlayManager @Inject constructor() {
         colors: BubbleColors,
         bubbleOpacity: Float,
         controlsBeside: Boolean,
+        hapticFeedback: Boolean,
         onTap: () -> Unit,
         onHoldStart: () -> Unit,
         onHoldEnd: () -> Unit,
@@ -140,6 +142,7 @@ class BubbleOverlayManager @Inject constructor() {
         screenHeight = bounds.height()
         density = context.resources.displayMetrics.density
         this.controlsBeside = controlsBeside
+        this.hapticsEnabled = hapticFeedback
         this.bubbleSizeDp = bubbleSizeDp
         this.bubbleColors = colors
         controlsInsetPx = (BUBBLE_CONTROLS_INSET_DP * density).toInt()
@@ -500,6 +503,7 @@ class BubbleOverlayManager @Inject constructor() {
     // -- Haptics --
 
     private fun performHapticTick() {
+        if (!hapticsEnabled) return
         try {
             val ctx = appContext ?: return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

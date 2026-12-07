@@ -147,6 +147,7 @@ class DictationService : Service() {
                 colors = settings.bubbleColors,
                 bubbleOpacity = settings.bubbleOpacity,
                 controlsBeside = settings.bubbleControlsBeside,
+                hapticFeedback = settings.hapticFeedback,
                 onTap = { orchestrator.toggleRecording() },
                 onHoldStart = { orchestrator.startRecording() },
                 onHoldEnd = { orchestrator.stopRecordingAndProcess() },
