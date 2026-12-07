@@ -39,10 +39,10 @@ the app once.
 PowerShell:
 
 ```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.android\debug.keystore")) | gh secret set -R SirBepy/sirsay-android RELEASE_KEYSTORE_BASE64
-gh secret set -R SirBepy/sirsay-android RELEASE_KEYSTORE_PASSWORD --body android
-gh secret set -R SirBepy/sirsay-android RELEASE_KEY_ALIAS --body androiddebugkey
-gh secret set -R SirBepy/sirsay-android RELEASE_KEY_PASSWORD --body android
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.android\debug.keystore")) | gh secret set -R SirBepy/sirsay-mobile RELEASE_KEYSTORE_BASE64
+gh secret set -R SirBepy/sirsay-mobile RELEASE_KEYSTORE_PASSWORD --body android
+gh secret set -R SirBepy/sirsay-mobile RELEASE_KEY_ALIAS --body androiddebugkey
+gh secret set -R SirBepy/sirsay-mobile RELEASE_KEY_PASSWORD --body android
 ```
 
 The workflow assumes PKCS12. For a JKS keystore, set the repository variable

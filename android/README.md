@@ -1,4 +1,4 @@
-# SirSay Android
+# SirSay Mobile
 
 On-device voice dictation for Android. Tap or hold the floating bubble to transcribe speech and insert text into any app via AccessibilityService. Drag it anywhere on screen, including over the status bar. While recording, pause/resume or cancel from the bubble. Bubble size, color, opacity, and control placement are configurable in Settings. Optional LLM post-processing cleans up grammar and punctuation. Silent captures are filtered by a bundled Silero VAD, and long captures are split into VAD speech segments for chunked transcription. History shows per-run ASR/LLM/total latency and RTF, and finished transcripts can be exported as Markdown (with optional WAV) to a user-selected folder. Settings includes a GitHub-release update check.
 

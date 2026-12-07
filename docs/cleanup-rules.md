@@ -1,6 +1,6 @@
 # SirSay cleanup rules
 
-SirSay Android (this repo) and SirSay Desktop (a fork of Handy, in its own repo) clean dictation the same way. This page is the rule. [cleanup-cases.json](cleanup-cases.json) holds the sentences that prove it. Change both together, then copy the change to the other app.
+SirSay Mobile (this repo) and SirSay Desktop (a fork of Handy, in its own repo) clean dictation the same way. This page is the rule. [cleanup-cases.json](cleanup-cases.json) holds the sentences that prove it. Change both together, then copy the change to the other app.
 
 The rules are written for English.
 

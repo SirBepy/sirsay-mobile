@@ -20,7 +20,7 @@ class UpdateCheckerTest {
     @Test
     fun checks_the_releases_of_this_repo() {
         assertEquals(
-            "https://api.github.com/repos/SirBepy/sirsay-android/releases/latest",
+            "https://api.github.com/repos/SirBepy/sirsay-mobile/releases/latest",
             UpdateChecker.LATEST_RELEASE_URL
         )
     }

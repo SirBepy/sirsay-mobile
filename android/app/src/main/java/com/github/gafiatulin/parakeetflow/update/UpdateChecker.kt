@@ -18,7 +18,7 @@ object UpdateChecker {
     data class AvailableUpdate(val version: String, val url: String)
 
     const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/SirBepy/sirsay-android/releases/latest"
+        "https://api.github.com/repos/SirBepy/sirsay-mobile/releases/latest"
     private val json = Json { ignoreUnknownKeys = true }
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)

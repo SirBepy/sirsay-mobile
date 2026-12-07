@@ -1,13 +1,13 @@
 <p align="center">
-  <img src="docs/readme/banner.png" alt="SirSay Android: talk into any text box, nothing leaves your phone" width="100%">
+  <img src="docs/readme/banner.png" alt="SirSay Mobile: talk into any text box, nothing leaves your phone" width="100%">
 </p>
 
-<h1 align="center">SirSay Android</h1>
+<h1 align="center">SirSay Mobile</h1>
 
 <p align="center"><b>Voice dictation for any Android app, with speech recognition and cleanup on the phone.</b></p>
 
 <p align="center">
-  <a href="https://github.com/SirBepy/sirsay-android/releases/latest">Download</a> ·
+  <a href="https://github.com/SirBepy/sirsay-mobile/releases/latest">Download</a> ·
   <a href="https://github.com/SirBepy/sirsay-desktop">SirSay Desktop</a> ·
   <a href="docs/cleanup-rules.md">Cleanup rules</a> ·
   <a href="https://github.com/gafiatulin/parakeet-flow">Upstream project</a>
@@ -22,7 +22,7 @@
 </p>
 
 > [!NOTE]
-> SirSay Android is a fork of **[ParakeetFlow](https://github.com/gafiatulin/parakeet-flow) by Victor Gafiatulin** (MIT). The hard part, on-device dictation behind a floating bubble, is theirs. [What SirSay adds](#-what-sirsay-adds) is listed below.
+> SirSay Mobile is a fork of **[ParakeetFlow](https://github.com/gafiatulin/parakeet-flow) by Victor Gafiatulin** (MIT). The hard part, on-device dictation behind a floating bubble, is theirs. [What SirSay adds](#-what-sirsay-adds) is listed below.
 
 ## 📸 Screenshots
 
@@ -77,7 +77,7 @@ The filtering and cleanup behaviour is written down in [docs/cleanup-rules.md](d
 
 ## 📦 Install
 
-1. Download `SirSay-v*.apk` from the [latest release](https://github.com/SirBepy/sirsay-android/releases/latest) and open it on an arm64 phone running Android 8 or newer.
+1. Download `SirSay-v*.apk` from the [latest release](https://github.com/SirBepy/sirsay-mobile/releases/latest) and open it on an arm64 phone running Android 8 or newer.
 2. Grant microphone, display over other apps, notifications and the accessibility service.
 3. Download the speech and cleanup models in the app. They take a few GB of storage, and the loaded models use a few GB of memory.
 
