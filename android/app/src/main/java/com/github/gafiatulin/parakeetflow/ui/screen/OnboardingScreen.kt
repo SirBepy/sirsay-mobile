@@ -20,7 +20,7 @@ fun OnboardingScreen(onComplete: () -> Unit) {
         OnboardingPage(
             Icons.Default.Mic,
             "Voice Dictation",
-            "Speak naturally and ParakeetFlow transcribes your words using on-device AI."
+            "Speak naturally and SirSay transcribes your words using on-device AI."
         ),
         OnboardingPage(
             Icons.Default.AutoAwesome,

@@ -7,8 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
-    primary = ParakeetGreen,
-    secondary = ParakeetGreenLight,
+    primary = SirIndigoLight,
+    onPrimary = SurfaceDark,
+    secondary = SirIndigo,
     tertiary = ProcessingAmber,
     error = RecordingRed,
     surface = SurfaceDark,
@@ -16,8 +17,8 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = ParakeetGreen,
-    secondary = ParakeetGreenDark,
+    primary = SirIndigo,
+    secondary = SirIndigoDark,
     tertiary = ProcessingAmber,
     error = RecordingRed,
     surface = SurfaceLight,
@@ -27,7 +28,7 @@ private val LightColorScheme = lightColorScheme(
 @Composable
 fun ParakeetFlowTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {

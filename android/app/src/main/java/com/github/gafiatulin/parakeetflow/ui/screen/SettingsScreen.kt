@@ -159,7 +159,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("ParakeetFlow") },
+                title = { Text("SirSay") },
                 actions = {
                     IconButton(onClick = onNavigateToHistory) {
                         Icon(Icons.Default.History, contentDescription = "History")
@@ -646,7 +646,8 @@ fun SettingsScreen(
 
 /** Preset idle-bubble colors (packed ARGB), offered as swatches in Settings. */
 private val BUBBLE_COLOR_PRESETS = listOf(
-    0xFF4CAF50.toInt(), // green (default)
+    0xFF4F46E5.toInt(), // indigo (default)
+    0xFF4CAF50.toInt(), // green
     0xFF2196F3.toInt(), // blue
     0xFF9C27B0.toInt(), // purple
     0xFFF44336.toInt(), // red

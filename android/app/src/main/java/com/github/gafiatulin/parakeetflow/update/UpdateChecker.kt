@@ -30,7 +30,7 @@ object UpdateChecker {
             val request = Request.Builder()
                 .url(URL)
                 .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "ParakeetFlow-Android")
+                .header("User-Agent", "SirSay-Android")
                 .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) error("HTTP ${response.code}")

@@ -72,7 +72,7 @@
             android:exported="true"
             android:permission="android.permission.DUMP">
             <intent-filter>
-                <action android:name="com.github.gafiatulin.parakeetflow.SELF_TEST" />
+                <action android:name="dev.sirbepy.sirsay.SELF_TEST" />
             </intent-filter>
         </receiver>
 

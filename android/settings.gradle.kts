@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ParakeetFlow"
+rootProject.name = "SirSay"
 include(":app")

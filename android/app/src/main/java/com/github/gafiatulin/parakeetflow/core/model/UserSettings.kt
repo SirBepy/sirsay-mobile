@@ -34,7 +34,7 @@ enum class MdContentMode {
     FULL
 }
 
-/** Default idle bubble color (ParakeetGreen, 0xFF4CAF50) as a packed ARGB int. */
-const val DEFAULT_BUBBLE_COLOR: Int = 0xFF4CAF50.toInt()
+/** Default idle bubble color (SirIndigo, 0xFF4F46E5) as a packed ARGB int. */
+const val DEFAULT_BUBBLE_COLOR: Int = 0xFF4F46E5.toInt()
 
 data class BubblePosition(val x: Int, val y: Int)

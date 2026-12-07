@@ -27,7 +27,7 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "com.github.gafiatulin.parakeetflow"
+        applicationId = "dev.sirbepy.sirsay"
         minSdk = 26
         targetSdk = 35
         // Driven by .github/workflows/release.yml: VERSION_CODE comes from the

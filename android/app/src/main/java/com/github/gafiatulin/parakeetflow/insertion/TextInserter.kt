@@ -96,7 +96,7 @@ class TextInserter @Inject constructor(
         }
 
         // Set our text to clipboard
-        clipboard.setPrimaryClip(ClipData.newPlainText("parakeetflow_dictation", text))
+        clipboard.setPrimaryClip(ClipData.newPlainText("sirsay_dictation", text))
 
         // Attempt to paste via accessibility
         val focusedNode: AccessibilityNodeInfo?

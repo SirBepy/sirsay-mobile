@@ -80,7 +80,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
         ) {
             Text("Required Permissions", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "ParakeetFlow needs these permissions to work properly.",
+                "SirSay needs these permissions to work properly.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

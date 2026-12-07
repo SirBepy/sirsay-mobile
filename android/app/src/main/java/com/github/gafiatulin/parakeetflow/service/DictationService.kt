@@ -210,7 +210,7 @@ class DictationService : Service() {
                 bubbleOverlayManager.updatePhase(phase)
 
                 val text = when (phase) {
-                    AppPhase.IDLE -> "ParakeetFlow ready"
+                    AppPhase.IDLE -> "SirSay ready"
                     AppPhase.RECORDING -> "Recording..."
                     AppPhase.PAUSED -> "Paused"
                     AppPhase.PROCESSING -> "Processing..."
@@ -224,7 +224,7 @@ class DictationService : Service() {
     }
 
     private fun startForegroundWithNotification() {
-        val notification = buildNotification("ParakeetFlow ready")
+        val notification = buildNotification("SirSay ready")
         val hasMicPermission = ContextCompat.checkSelfPermission(
             this, Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
@@ -310,7 +310,7 @@ class DictationService : Service() {
                 "Dictation",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Shows when ParakeetFlow is active and listening"
+                description = "Shows when SirSay is active and listening"
                 setShowBadge(false)
             }
             val manager = getSystemService(NotificationManager::class.java)
