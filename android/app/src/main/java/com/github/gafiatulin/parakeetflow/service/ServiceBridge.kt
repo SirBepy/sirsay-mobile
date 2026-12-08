@@ -2,6 +2,7 @@ package com.github.gafiatulin.parakeetflow.service
 
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
 import com.github.gafiatulin.parakeetflow.orchestrator.RewritePreview
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -73,6 +74,16 @@ class ServiceBridge @Inject constructor() {
     /** No-op when a newer dictation already owns the card. */
     fun hideRewritePreview(preview: RewritePreview) {
         _rewritePreview.compareAndSet(preview, null)
+    }
+
+    private val _notices =
+        MutableSharedFlow<String>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Short words for the user about a dictation that was not typed. */
+    val notices: SharedFlow<String> = _notices
+
+    fun showNotice(message: String) {
+        _notices.tryEmit(message)
     }
 
     private val _textFieldFocused = MutableStateFlow(false)

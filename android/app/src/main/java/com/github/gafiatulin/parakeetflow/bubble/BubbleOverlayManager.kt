@@ -53,6 +53,8 @@ class BubbleOverlayManager @Inject constructor() {
         private const val EDGE_MARGIN_PX = 16
         private const val CARD_SHADOW_DP = 12
         private const val RESULT_LINGER_MS = 1800L
+        private const val NOTICE_LINGER_MS = 3500L
+        private const val NOTICE_SHRINK_DELAY_MS = 350L  // the card has morphed by then
         private const val BOTTOM_SAFE_MARGIN_DP = 64  // keep bubble above gesture nav area
         private const val CARD_GAP_DP = 12  // clears the pulsing bubble
         private const val BUBBLE_FADE_MS = 160L
@@ -91,6 +93,13 @@ class BubbleOverlayManager @Inject constructor() {
     private var holdingPreview = false
     private var previewEnded = false
     private var bubbleHidden = false
+    // Kept after the notice ends, so a leaving card does not blank out first.
+    private val notice = mutableStateOf<String?>(null)
+    private var holdingNotice = false
+    private val endNotice = Runnable {
+        holdingNotice = false
+        syncCard()
+    }
 
     // State
     val phase = mutableStateOf(AppPhase.IDLE)
@@ -401,6 +410,18 @@ class BubbleOverlayManager @Inject constructor() {
         }
     }
 
+    /** Says on the card why nothing was typed. False when there is no bubble to put it by. */
+    fun showNotice(message: String): Boolean {
+        val view = bubbleView ?: return false
+        notice.value = message
+        holdingNotice = true
+        holdingPreview = false
+        view.removeCallbacks(endNotice)
+        view.postDelayed(endNotice, NOTICE_LINGER_MS)
+        syncCard()
+        return true
+    }
+
     private fun closePreview(preview: RewritePreview) {
         if (cardPreview.value !== preview) return
         holdingPreview = false
@@ -412,8 +433,12 @@ class BubbleOverlayManager @Inject constructor() {
         val context = bubbleView?.context ?: return
         if (recording && hasLiveWords) {
             cardPreview.value = null
+            notice.value = null
             showCard(context, stopped = false)
+        } else if (!recording && holdingNotice) {
+            showCard(context, stopped = true)
         } else if (!recording && holdingPreview) {
+            notice.value = null
             showCard(context, stopped = true)
         } else {
             // The content is left as it is, so the leaving card does not change on the way out.
@@ -439,13 +464,25 @@ class BubbleOverlayManager @Inject constructor() {
 
     private fun showCard(context: Context, stopped: Boolean) {
         val fontScale = context.resources.configuration.fontScale
-        val height = (cardHeightDp(stopped, liveOneLine, fontScale) * density).toInt()
+        val isNotice = notice.value != null
+        val heightDp = if (isNotice) {
+            noticeHeightDp(fontScale)
+        } else {
+            cardHeightDp(stopped, liveOneLine, fontScale)
+        }
+        val height = (heightDp * density).toInt()
         val tallest = (cardHeightDp(true, liveOneLine, fontScale) * density).toInt()
         card?.let {
             it.visibility.targetState = true
-            if (it.height != height) {
-                it.height = height
-                positionCard()
+            if (isNotice && height < it.height) {
+                // Shrinking now would clip the card still morphing; never shrinking would leave
+                // an invisible strip that swallows the tap meant to paste.
+                it.view.postDelayed(
+                    { if (card === it && holdingNotice) resizeCard(it, height) },
+                    NOTICE_SHRINK_DELAY_MS
+                )
+            } else {
+                resizeCard(it, height)
             }
             return
         }
@@ -482,13 +519,15 @@ class BubbleOverlayManager @Inject constructor() {
                 ) {
                     DictationCard(
                         visibility = window.visibility,
-                        content = CardContent.of(liveWords.value, preview?.heard, raw, result),
+                        content = CardContent.of(liveWords.value, preview?.heard, raw, result, notice.value),
                         colors = colors,
                         oneLine = oneLine,
                         onRight = onRightEdge.value,
                         growsUp = window.growsUp.value,
                         onUseMine = { preview?.useMine?.complete(Unit) },
-                        onClose = { preview?.let(::closePreview) },
+                        onClose = {
+                            if (notice.value != null) endNotice.run() else preview?.let(::closePreview)
+                        },
                         onCancel = { preview?.cancel() }
                     )
                 }
@@ -509,6 +548,12 @@ class BubbleOverlayManager @Inject constructor() {
         card = window
         placeCard(window)
         wm.addView(view, params)
+    }
+
+    private fun resizeCard(window: CardWindow, height: Int) {
+        if (window.height == height) return
+        window.height = height
+        positionCard()
     }
 
     private fun placeCard(window: CardWindow) {
@@ -617,7 +662,11 @@ class BubbleOverlayManager @Inject constructor() {
 
     fun updatePhase(newPhase: AppPhase) {
         // A new recording drops the previous result, even one that shows no live words.
-        if (newPhase == AppPhase.RECORDING && phase.value != AppPhase.PAUSED) holdingPreview = false
+        if (newPhase == AppPhase.RECORDING && phase.value != AppPhase.PAUSED) {
+            holdingPreview = false
+            // The words stay, so a leaving notice does not turn into the dictation before it.
+            holdingNotice = false
+        }
         phase.value = newPhase
         // Re-apply the window offset now that controls may have appeared or vanished.
         updateBubblePosition()
@@ -632,6 +681,9 @@ class BubbleOverlayManager @Inject constructor() {
         snapAnim = null
         hideDismissZone()
         card?.let(::removeCard)
+        bubbleView?.removeCallbacks(endNotice)
+        holdingNotice = false
+        notice.value = null
 
         lifecycleOwner?.let {
             it.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)

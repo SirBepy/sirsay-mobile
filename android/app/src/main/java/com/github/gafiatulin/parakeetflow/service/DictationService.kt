@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 import com.github.gafiatulin.parakeetflow.MainActivity
@@ -66,6 +67,7 @@ class DictationService : Service() {
         observeTextFieldFocus()
         observeRewritePreview()
         observeLiveWords()
+        observeNotices()
         Log.i(TAG, "DictationService created")
     }
 
@@ -235,6 +237,17 @@ class DictationService : Service() {
         }
     }
 
+    private fun observeNotices() {
+        serviceScope.launch {
+            serviceBridge.notices.collect { message ->
+                // Without a bubble there is nothing to hang the card on.
+                if (!bubbleOverlayManager.showNotice(message)) {
+                    Toast.makeText(this@DictationService, message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     private fun observePhaseChanges() {
         serviceScope.launch {
             serviceBridge.phase.collect { phase ->
@@ -245,7 +258,7 @@ class DictationService : Service() {
                     AppPhase.RECORDING -> "Recording..."
                     AppPhase.PAUSED -> "Paused"
                     AppPhase.PROCESSING -> "Processing..."
-                    AppPhase.INSERTING -> if (serviceBridge.textFieldFocused.value) "Inserting text..." else "Copied to clipboard"
+                    AppPhase.INSERTING -> "Inserting text..."
                     AppPhase.ERROR -> "Error occurred"
                 }
                 val manager = getSystemService(NotificationManager::class.java)

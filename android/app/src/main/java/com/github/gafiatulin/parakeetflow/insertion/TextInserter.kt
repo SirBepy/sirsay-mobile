@@ -18,9 +18,12 @@ import javax.inject.Singleton
 
 internal enum class InsertFallback { CLIPBOARD_PASTE, SET_TEXT }
 
+/** [COPIED] means nothing was typed, but the text is on the clipboard to paste by hand. */
+enum class InsertResult { INSERTED, COPIED, FAILED }
+
 /**
  * What to try once the input connection is unavailable. Password text never touches the clipboard,
- * and it is only set into an empty field: setting replaces what is there, hidden behind dots.
+ * and it is only set into an empty field, whose content is hidden behind dots.
  */
 internal fun insertFallbacks(
     sensitive: Boolean,
@@ -28,9 +31,54 @@ internal fun insertFallbacks(
     fieldIsEmpty: Boolean
 ): List<InsertFallback> =
     buildList {
-        // With no field the paste fails; the text stays copied only if there was no clip to restore.
         if (!sensitive) add(InsertFallback.CLIPBOARD_PASTE)
         if (hasFocusedField && (!sensitive || fieldIsEmpty)) add(InsertFallback.SET_TEXT)
+    }
+
+private const val NO_SPACE_BEFORE = ".,!?;:)]}%"
+private const val NO_SPACE_AFTER = "([{<“‘/@#"
+private const val STRAIGHT_QUOTES = "\"'"
+
+/** [text] with a leading space when it would otherwise stick to [before], the text left of the cursor. */
+internal fun withSpacing(before: String, text: String): String {
+    val last = before.lastOrNull() ?: return text
+    val first = text.firstOrNull() ?: return text
+    if (last.isWhitespace() || first.isWhitespace()) return text
+    if (first in NO_SPACE_BEFORE || last in NO_SPACE_AFTER) return text
+    // A straight quote at the start or after a space opens a quotation.
+    if (last in STRAIGHT_QUOTES && before.dropLast(1).lastOrNull()?.isWhitespace() != false) return text
+    return " $text"
+}
+
+/**
+ * The field's new content with [text] at the selection, and where the cursor goes. Null when the
+ * field has content but no known cursor, because setting it would then replace the lot.
+ */
+internal fun splice(
+    existing: String,
+    start: Int,
+    end: Int,
+    text: String,
+    spaced: Boolean = true
+): Pair<String, Int>? {
+    if (existing.isEmpty()) return text to text.length
+    if (start !in 0..existing.length || end !in 0..existing.length) return null
+    val head = existing.substring(0, minOf(start, end))
+    val typed = if (spaced) withSpacing(head, text) else text
+    return (head + typed + existing.substring(maxOf(start, end))) to head.length + typed.length
+}
+
+/** Passwords and addresses are typed exactly as dictated: a space would break them. */
+internal fun takesExactText(inputType: Int): Boolean =
+    when (inputType and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION)) {
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+        InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD -> true
+        else -> false
     }
 
 /**
@@ -40,7 +88,8 @@ internal fun insertFallbacks(
  * 1. Commit through the accessibility input connection (Android 13+).
  * 2. Fall back to clipboard paste via `ACTION_PASTE`, restoring the clipboard afterwards.
  *    Skipped for passwords.
- * 3. Fall back to `ACTION_SET_TEXT`.
+ * 3. Fall back to `ACTION_SET_TEXT`, keeping what the field already holds.
+ * 4. Leave the text on the clipboard. Skipped for passwords.
  */
 @Singleton
 class TextInserter @Inject constructor(
@@ -52,53 +101,90 @@ class TextInserter @Inject constructor(
         private const val CLIPBOARD_RESTORE_DELAY_MS = 500L
     }
 
+    private val clipboard
+        get() = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+
     /**
      * Inserts [text] into the currently focused text field.
      *
      * @param sensitive the text was dictated into a password field.
-     * @return `true` if the text was successfully inserted.
      */
-    fun insert(text: String, sensitive: Boolean): Boolean {
-        if (text.isEmpty()) return false
+    fun insert(text: String, sensitive: Boolean): InsertResult {
+        if (text.isEmpty()) return InsertResult.FAILED
 
         val service = serviceBridge.accessibilityService
         if (service == null) {
             Log.w(TAG, "Accessibility service unavailable, cannot insert text")
-            return false
+            return if (sensitive) InsertResult.FAILED else leaveOnClipboard(text)
         }
 
         // No clipboard, so no "Copied to clipboard" popup.
-        if (commitViaInputMethod(service, text)) return true
+        if (commitViaInputMethod(service, text, sensitive)) return InsertResult.INSERTED
 
         var secret = sensitive
-        var focusedNode: AccessibilityNodeInfo? = null
         return try {
-            focusedNode = service.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            val node = service.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             // Focus may have moved onto a password field since the words were spoken.
-            secret = sensitive || focusedNode?.isPassword == true
-            val empty = focusedNode?.let { it.isShowingHintText || it.text.isNullOrEmpty() } == true
-            insertFallbacks(secret, focusedNode != null, empty).any { fallback ->
-                when (fallback) {
-                    // Inserts at the cursor without reading the existing text.
-                    InsertFallback.CLIPBOARD_PASTE -> pasteViaClipboard(text, focusedNode)
-                    InsertFallback.SET_TEXT -> focusedNode?.let { setText(it, text) } == true
-                }
+            secret = sensitive || node?.isPassword == true
+            if (insertIntoNode(node, text, secret)) {
+                InsertResult.INSERTED
+            } else if (secret) {
+                InsertResult.FAILED
+            } else {
+                leaveOnClipboard(text)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error inserting text", e)
-            !secret && pasteViaClipboard(text, focusedNode)
+            if (secret) InsertResult.FAILED else leaveOnClipboard(text)
         }
     }
 
-    private fun setText(node: AccessibilityNodeInfo, text: String): Boolean {
-        val args = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+    private fun insertIntoNode(node: AccessibilityNodeInfo?, text: String, secret: Boolean): Boolean {
+        val existing = node?.takeUnless { it.isShowingHintText }?.text?.toString().orEmpty()
+        val start = node?.textSelectionStart ?: -1
+        val end = node?.textSelectionEnd ?: -1
+        val exact = node == null || takesExactText(node.inputType)
+        // Read before the paste overwrites it.
+        val previousClip = if (secret || node == null) null else runCatching { clipboard.primaryClip }.getOrNull()
+        val inserted = insertFallbacks(secret, node != null, existing.isEmpty()).any { fallback ->
+            node != null && when (fallback) {
+                InsertFallback.CLIPBOARD_PASTE -> {
+                    val before = existing.take(minOf(start, end).coerceAtLeast(0))
+                    pasteViaClipboard(if (exact) text else withSpacing(before, text), node)
+                }
+                InsertFallback.SET_TEXT ->
+                    splice(existing, start, end, text, spaced = !exact)?.let { (content, cursor) ->
+                        setText(node, content, cursor)
+                    } == true
+            }
         }
-        return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        // Restored only once the text is in: otherwise the dictation has to stay copied.
+        if (inserted) previousClip?.let(::restoreLater)
+        return inserted
+    }
+
+    private fun setText(node: AccessibilityNodeInfo, content: String, cursor: Int): Boolean {
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, content)
+        }
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+        // Setting the text moves the cursor, so it is put back behind what was dictated.
+        node.performAction(
+            AccessibilityNodeInfo.ACTION_SET_SELECTION,
+            Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
+            }
+        )
+        return true
     }
 
     /** Types at the cursor like a keyboard does (Android 13 and up). */
-    private fun commitViaInputMethod(service: AccessibilityService, text: String): Boolean {
+    private fun commitViaInputMethod(
+        service: AccessibilityService,
+        text: String,
+        sensitive: Boolean
+    ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         val inputMethod = service.inputMethod ?: return false
         if (!inputMethod.currentInputStarted) return false
@@ -107,7 +193,17 @@ class TextInserter @Inject constructor(
         if (editor.inputType == InputType.TYPE_NULL) return false
         val connection = inputMethod.currentInputConnection ?: return false
         return try {
-            connection.commitText(text, 1, null)
+            // The field is not even read when the text must stay exact.
+            val before = if (sensitive || takesExactText(editor.inputType)) {
+                ""
+            } else {
+                runCatching {
+                    connection.getSurroundingText(2, 0, 0)?.let {
+                        it.text.take(it.selectionStart.coerceAtLeast(0)).toString()
+                    }
+                }.getOrNull().orEmpty()
+            }
+            connection.commitText(withSpacing(before, text), 1, null)
             Log.d(TAG, "Text inserted via input connection")
             true
         } catch (e: Exception) {
@@ -116,46 +212,35 @@ class TextInserter @Inject constructor(
         }
     }
 
-    private fun pasteViaClipboard(text: String, focusedNode: AccessibilityNodeInfo?): Boolean {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-
-        // Save previous clipboard content
-        val previousClip = try {
-            clipboard.primaryClip
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not read previous clipboard", e)
-            null
-        }
-
-        // Set our text to clipboard
+    private fun pasteViaClipboard(text: String, node: AccessibilityNodeInfo): Boolean {
         clipboard.setPrimaryClip(ClipData.newPlainText("sirsay_dictation", text))
-
-        // Attempt to paste via accessibility
         val pasted = try {
-            focusedNode?.performAction(AccessibilityNodeInfo.ACTION_PASTE) ?: false
+            node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
         } catch (e: Exception) {
             Log.e(TAG, "Paste action failed", e)
             false
         }
-
-
-        // Restore previous clipboard after a delay to ensure paste completes
-        if (previousClip != null) {
-            Handler(Looper.getMainLooper()).postDelayed({
-                try {
-                    clipboard.setPrimaryClip(previousClip)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Could not restore previous clipboard", e)
-                }
-            }, CLIPBOARD_RESTORE_DELAY_MS)
-        }
-
-        if (pasted) {
-            Log.d(TAG, "Text inserted via clipboard paste")
-        } else {
-            Log.w(TAG, "Clipboard paste failed — text is on clipboard for manual paste")
-        }
-
+        if (pasted) Log.d(TAG, "Text inserted via clipboard paste")
         return pasted
+    }
+
+    private fun restoreLater(clip: ClipData) {
+        // The delay lets a paste complete first.
+        Handler(Looper.getMainLooper()).postDelayed({
+            try {
+                clipboard.setPrimaryClip(clip)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not restore previous clipboard", e)
+            }
+        }, CLIPBOARD_RESTORE_DELAY_MS)
+    }
+
+    private fun leaveOnClipboard(text: String): InsertResult = try {
+        clipboard.setPrimaryClip(ClipData.newPlainText("sirsay_dictation", text))
+        Log.w(TAG, "Nothing typed, text left on the clipboard")
+        InsertResult.COPIED
+    } catch (e: Exception) {
+        Log.e(TAG, "Could not copy the text", e)
+        InsertResult.FAILED
     }
 }

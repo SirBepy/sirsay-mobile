@@ -27,9 +27,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,6 +67,7 @@ private const val WORD_FADE_MS = 200
 private const val NEWEST_ALPHA = 0.6f // the last word heard may still change
 private const val LIVE_LINES = 4
 private const val RESULT_LINES = 6
+private const val NOTICE_LINES = 3
 private const val LINE_DP = 24 // line height of bodyLarge
 private const val PADDING_DP = 14
 private const val STATUS_DP = 60 // status row and the gap above it
@@ -75,16 +79,24 @@ private val OnLight = Color(0xFF2B1D00)
 internal fun onColor(background: Color): Color =
     if (background.luminance() > 0.4f) OnLight else Color.White
 
-enum class CardStage { LISTENING, TRANSCRIBING, REWRITING, DONE }
+enum class CardStage { LISTENING, TRANSCRIBING, REWRITING, DONE, NOTICE }
 
 /** What the card shows: one card carries a dictation from the first word to the result. */
 data class CardContent(val stage: CardStage, val words: String) {
     companion object {
         /**
          * [heard] is null while recording and holds the live words once recording stopped;
-         * [raw] is the full transcript waiting for its rewrite, [result] the rewrite.
+         * [raw] is the full transcript waiting for its rewrite, [result] the rewrite and
+         * [notice] says why a dictation was not typed.
          */
-        fun of(live: String, heard: String?, raw: String?, result: String?): CardContent = when {
+        fun of(
+            live: String,
+            heard: String?,
+            raw: String?,
+            result: String?,
+            notice: String? = null
+        ): CardContent = when {
+            notice != null -> CardContent(CardStage.NOTICE, notice)
             heard == null -> CardContent(CardStage.LISTENING, live)
             result != null -> CardContent(CardStage.DONE, result)
             raw != null -> CardContent(CardStage.REWRITING, raw)
@@ -103,6 +115,8 @@ internal fun cardHeightDp(stopped: Boolean, oneLine: Boolean, fontScale: Float):
     val status = if (stopped) STATUS_DP + SLOW_NOTE_DP * fontScale else 0f
     return lines * LINE_DP * fontScale + PADDING_DP * 2 + status
 }
+
+internal fun noticeHeightDp(fontScale: Float): Float = NOTICE_LINES * LINE_DP * fontScale + PADDING_DP * 2
 
 /**
  * Dark while listening, then the transcribing and words colours while the text is worked on.
@@ -134,7 +148,7 @@ fun DictationCard(
         }
         val background by animateColorAsState(
             targetValue = when (stage) {
-                CardStage.LISTENING -> MaterialTheme.colorScheme.surfaceContainerHighest
+                CardStage.LISTENING, CardStage.NOTICE -> MaterialTheme.colorScheme.surfaceContainerHighest
                 CardStage.TRANSCRIBING -> Color(colors.transcribing)
                 CardStage.REWRITING, CardStage.DONE -> Color(colors.words)
             },
@@ -143,7 +157,7 @@ fun DictationCard(
         )
         val foreground by animateColorAsState(
             targetValue = when (stage) {
-                CardStage.LISTENING -> MaterialTheme.colorScheme.onSurface
+                CardStage.LISTENING, CardStage.NOTICE -> MaterialTheme.colorScheme.onSurface
                 CardStage.TRANSCRIBING -> onColor(Color(colors.transcribing))
                 CardStage.REWRITING, CardStage.DONE -> onColor(Color(colors.words))
             },
@@ -168,7 +182,10 @@ fun DictationCard(
                 Column(
                     Modifier
                         // The finished text is only there to be read, so a tap clears it.
-                        .clickable(enabled = stage == CardStage.DONE, onClick = onClose)
+                        .clickable(
+                            enabled = stage == CardStage.DONE || stage == CardStage.NOTICE,
+                            onClick = onClose
+                        )
                         .animateContentSize(tween(MORPH_MS))
                         .padding(horizontal = 16.dp, vertical = PADDING_DP.dp)
                 ) {
@@ -177,7 +194,16 @@ fun DictationCard(
                         oneLine -> 1
                         else -> LIVE_LINES
                     }
-                    if (content.words.isNotBlank()) {
+                    if (stage == CardStage.NOTICE) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(
+                                Icons.Default.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(content.words, style = MaterialTheme.typography.bodyLarge, color = foreground)
+                        }
+                    } else if (content.words.isNotBlank()) {
                         LatestWords(
                             content.words,
                             maxLines,

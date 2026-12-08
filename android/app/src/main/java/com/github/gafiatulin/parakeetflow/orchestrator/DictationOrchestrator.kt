@@ -16,6 +16,7 @@ import com.github.gafiatulin.parakeetflow.core.util.FillerWordFilter
 import com.github.gafiatulin.parakeetflow.export.TranscriptExporter
 import com.github.gafiatulin.parakeetflow.feedback.FeedbackManager
 import com.github.gafiatulin.parakeetflow.history.HistoryRepository
+import com.github.gafiatulin.parakeetflow.insertion.InsertResult
 import com.github.gafiatulin.parakeetflow.insertion.TextInserter
 import com.github.gafiatulin.parakeetflow.llm.PostProcessor
 import com.github.gafiatulin.parakeetflow.llm.PromptBuilder
@@ -39,6 +40,21 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+
+internal const val NOTICE_NO_SPEECH = "No speech heard"
+private const val NOTICE_NOTHING_RECORDED = "Nothing was recorded"
+private const val NOTICE_NO_SPEECH_MODEL = "The speech model could not load"
+private const val NOTICE_NO_RECORDING = "Could not start recording"
+private const val NOTICE_ERROR = "Something went wrong with that dictation"
+
+/** What to tell the user once insertion is over, or null when the text is in the box. */
+internal fun insertNotice(text: String, result: InsertResult, sensitive: Boolean): String? = when {
+    text.isBlank() -> NOTICE_NO_SPEECH
+    result == InsertResult.INSERTED -> null
+    result == InsertResult.COPIED -> "Could not type it there. It is copied, so you can paste it."
+    sensitive -> "Could not type into the password box"
+    else -> "Could not type it. It is saved in History."
+}
 
 /**
  * Main pipeline orchestrator for the dictation flow.
@@ -271,7 +287,7 @@ class DictationOrchestrator @Inject constructor(
             Log.e(TAG, "Failed to start recording", e)
             isRecording = false
             serviceBridge.updateLiveWords(null)
-            handleError()
+            handleError(NOTICE_NO_RECORDING)
         }
     }
 
@@ -353,6 +369,7 @@ class DictationOrchestrator @Inject constructor(
                         Log.d(TAG, "No audio samples captured")
                         session?.cancel()
                         serviceBridge.updatePhase(AppPhase.IDLE)
+                        serviceBridge.showNotice(NOTICE_NOTHING_RECORDED)
                         return@unlessCancelled
                     }
                     Log.d(TAG, "Captured ${samples.size} samples (${samples.size / AudioCaptureManager.SAMPLE_RATE}s)")
@@ -362,12 +379,13 @@ class DictationOrchestrator @Inject constructor(
                     val transcript = session.finish()
                     if (transcript == null) {
                         pipelineLog.add("end: ASR engine could not initialize")
-                        handleError()
+                        handleError(NOTICE_NO_SPEECH_MODEL)
                         return@unlessCancelled
                     }
                     if (transcript.speechChunks == 0) {
                         pipelineLog.add("end: speech gate rejected capture")
                         serviceBridge.updatePhase(AppPhase.IDLE)
+                        serviceBridge.showNotice(NOTICE_NO_SPEECH)
                         return@unlessCancelled
                     }
                     val asrMillis = System.currentTimeMillis() - processingStart
@@ -377,6 +395,7 @@ class DictationOrchestrator @Inject constructor(
                     if (rawText.isBlank()) {
                         pipelineLog.add("end: empty transcription")
                         serviceBridge.updatePhase(AppPhase.IDLE)
+                        serviceBridge.showNotice(NOTICE_NO_SPEECH)
                         return@unlessCancelled
                     }
                     Log.d(TAG, "Raw transcription: $rawText")
@@ -434,9 +453,8 @@ class DictationOrchestrator @Inject constructor(
                     serviceBridge.hideRewritePreview(preview)
                     serviceBridge.updatePhase(AppPhase.INSERTING)
                     val inserted = textInserter.insert(cleanedText, sensitive = appContext.isPassword)
-                    if (!inserted) {
-                        Log.i(TAG, "No text field or insertion failed")
-                    }
+                    insertNotice(cleanedText, inserted, appContext.isPassword)
+                        ?.let(serviceBridge::showNotice)
 
                     // 7. Save to history
                     val record = TranscriptionRecord(
@@ -481,7 +499,7 @@ class DictationOrchestrator @Inject constructor(
                 Log.e(TAG, "Pipeline error", e)
                 // A message can quote the dictated text, so the file gets the type only.
                 pipelineLog.add("end: error ${e.javaClass.simpleName}")
-                handleError()
+                handleError(NOTICE_ERROR)
             } finally {
                 // The early exits: no audio, no speech, an error.
                 // A session left open by an error would keep reading the next recording.
@@ -550,7 +568,8 @@ class DictationOrchestrator @Inject constructor(
         }
     }
 
-    private fun handleError() {
+    private fun handleError(notice: String) {
+        serviceBridge.showNotice(notice)
         scope.launch {
             serviceBridge.updatePhase(AppPhase.ERROR)
             feedbackManager.onError()
