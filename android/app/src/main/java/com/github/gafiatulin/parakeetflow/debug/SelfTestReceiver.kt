@@ -30,11 +30,13 @@ class SelfTestReceiver : BroadcastReceiver() {
                 pipelineLog.add("selftest: no text at ${input.absolutePath}")
                 return
             }
-            orchestrator.processTestText(
-                lines = input.readLines().filter { it.isNotBlank() },
-                systemPrompt = File(dir, "selftest-prompt.txt").takeIf { it.exists() }?.readText(),
-                output = File(dir, "selftest-out.txt")
-            )
+            runCatching {
+                orchestrator.processTestText(
+                    lines = input.readLines().filter { it.isNotBlank() },
+                    systemPrompt = File(dir, "selftest-prompt.txt").takeIf { it.exists() }?.readText(),
+                    output = File(dir, "selftest-out.txt")
+                )
+            }.onFailure { pipelineLog.add("selftest: unreadable text ${it.javaClass.simpleName}") }
             return
         }
         val wav = File(context.getExternalFilesDir(null), "selftest.wav")

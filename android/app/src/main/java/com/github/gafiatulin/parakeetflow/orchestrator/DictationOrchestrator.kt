@@ -111,23 +111,32 @@ class DictationOrchestrator @Inject constructor(
      */
     fun processTestText(lines: List<String>, systemPrompt: String?, output: java.io.File) {
         scope.launch {
-            initializeLlm()
-            val settings = preferencesDataStore.settings.first()
-            output.writeText("llmReady=${postProcessor.isReady}\n")
-            lines.forEachIndexed { index, line ->
-                val raw = CustomWords.apply(line, settings.customWords)
-                val filtered = if (settings.fillerFilterEnabled) FillerWordFilter.filter(raw) else raw
-                val start = System.currentTimeMillis()
-                val cleaned = postProcessor.cleanup(
-                    SpelledCorrection.apply(filtered),
-                    AppContext(),
-                    settings.allowEmDashes,
-                    systemPrompt
-                )
-                val millis = System.currentTimeMillis() - start
-                output.appendText("#${index + 1} ${millis}ms ${cleaned.replace("\n", "\\n")}\n")
+            // A test tool must never take the dictation service down with a file error.
+            runCatching {
+                // Whoever waits for "done" must not read the previous run while the model loads.
+                output.delete()
+                initializeLlm()
+                val settings = preferencesDataStore.settings.first()
+                output.writeText("llmReady=${postProcessor.isReady}\n")
+                lines.forEachIndexed { index, line ->
+                    val raw = CustomWords.apply(line, settings.customWords)
+                    val filtered = if (settings.fillerFilterEnabled) FillerWordFilter.filter(raw) else raw
+                    val corrected = SpelledCorrection.apply(filtered)
+                    val start = System.currentTimeMillis()
+                    val chosen = if (filtered == raw && promptBuilder.canSkipCleanup(raw)) {
+                        corrected
+                    } else {
+                        postProcessor.cleanup(corrected, AppContext(), settings.allowEmDashes, systemPrompt)
+                    }
+                    val cleaned = if (settings.allowEmDashes) chosen else DashFilter.filter(chosen)
+                    val millis = System.currentTimeMillis() - start
+                    output.appendText("#${index + 1} ${millis}ms ${cleaned.replace("\n", "\\n")}\n")
+                }
+                output.appendText("done\n")
+            }.onFailure {
+                if (it is CancellationException) throw it
+                pipelineLog.add("selftest: text run failed ${it.javaClass.simpleName}")
             }
-            output.appendText("done\n")
         }
     }
 
