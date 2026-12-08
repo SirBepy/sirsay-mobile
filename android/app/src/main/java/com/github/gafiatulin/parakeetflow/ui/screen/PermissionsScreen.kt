@@ -13,7 +13,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,7 +25,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PermissionsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -59,79 +57,59 @@ fun PermissionsScreen(onBack: () -> Unit) {
         ActivityResultContracts.RequestPermission()
     ) { refreshKey++ }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Permissions") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Required Permissions", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "SirSay needs these permissions to work properly.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+    SettingsPage(SettingsGroup.PERMISSIONS.title, onBack) {
+        Text(
+            "SirSay needs these permissions to work properly.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
 
-            PermissionRow(
-                icon = Icons.Default.Mic,
-                title = "Microphone",
-                description = "Record your voice for transcription",
-                granted = hasMic,
-                actionLabel = "Grant",
-                onAction = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-            )
+        PermissionRow(
+            icon = Icons.Default.Mic,
+            title = "Microphone",
+            description = "Record your voice for transcription",
+            granted = hasMic,
+            actionLabel = "Grant",
+            onAction = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+        )
 
-            PermissionRow(
-                icon = Icons.Default.ChatBubble,
-                title = "Overlay",
-                description = "Show the floating dictation bubble",
-                granted = hasOverlay,
-                actionLabel = "Open Settings",
-                onAction = {
-                    val intent = Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:${context.packageName}")
-                    )
-                    context.startActivity(intent)
-                }
-            )
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                PermissionRow(
-                    icon = Icons.Default.Notifications,
-                    title = "Notifications",
-                    description = "Show recording status notification",
-                    granted = hasNotif,
-                    actionLabel = "Grant",
-                    onAction = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        PermissionRow(
+            icon = Icons.Default.ChatBubble,
+            title = "Overlay",
+            description = "Show the floating dictation bubble",
+            granted = hasOverlay,
+            actionLabel = "Open Settings",
+            onAction = {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}")
                 )
+                context.startActivity(intent)
             }
+        )
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             PermissionRow(
-                icon = Icons.Default.Accessibility,
-                title = "Accessibility Service",
-                description = "Insert text and read context from apps",
-                granted = hasAccessibility,
-                actionLabel = "Open Settings",
-                onAction = {
-                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                }
+                icon = Icons.Default.Notifications,
+                title = "Notifications",
+                description = "Show recording status notification",
+                granted = hasNotif,
+                actionLabel = "Grant",
+                onAction = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
             )
         }
+
+        PermissionRow(
+            icon = Icons.Default.Accessibility,
+            title = "Accessibility Service",
+            description = "Insert text and read context from apps",
+            granted = hasAccessibility,
+            actionLabel = "Open Settings",
+            onAction = {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        )
     }
 }
 
@@ -144,7 +122,7 @@ private fun PermissionRow(
     actionLabel: String,
     onAction: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Row(
             modifier = Modifier.padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)

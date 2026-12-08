@@ -27,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -235,7 +234,7 @@ private fun MomentPreview(moment: Moment, colors: BubbleColors, sizeDp: Int, opa
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            if (shown == Moment.RECORDING) Icons.Default.Mic else Icons.Default.MicOff,
+                            Icons.Default.Mic,
                             contentDescription = "Bubble preview",
                             tint = Color.White,
                             modifier = Modifier.size(bubbleIconSize(sizeDp))

@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -26,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -131,6 +133,14 @@ internal fun bubbleColorFor(phase: AppPhase, colors: BubbleColors, error: Color)
     AppPhase.PROCESSING -> Color(colors.transcribing)
     AppPhase.ERROR -> error
     AppPhase.IDLE, AppPhase.INSERTING -> Color(colors.idle)
+}
+
+/** A waiting bubble shows a plain mic: a crossed-out one reads as muted. */
+internal fun bubbleIconFor(phase: AppPhase): ImageVector = when (phase) {
+    AppPhase.PAUSED -> Icons.Default.Pause
+    AppPhase.PROCESSING -> Icons.Default.Sync
+    AppPhase.ERROR -> Icons.Default.MicOff
+    AppPhase.IDLE, AppPhase.RECORDING, AppPhase.INSERTING -> Icons.Default.Mic
 }
 
 /** The look of the circle, shared with the preview in Settings. */
@@ -283,12 +293,7 @@ private fun DictationBubble(
                 )
             }
             Icon(
-                imageVector = when (phase) {
-                    AppPhase.RECORDING -> Icons.Default.Mic
-                    AppPhase.PAUSED -> Icons.Default.Pause
-                    AppPhase.PROCESSING -> Icons.Default.Sync
-                    else -> Icons.Default.MicOff
-                },
+                imageVector = bubbleIconFor(phase),
                 contentDescription = "Dictation",
                 tint = Color.White,
                 modifier = Modifier.size(iconSize)
@@ -330,7 +335,10 @@ private fun BubbleControlButton(
         modifier = Modifier
             .size(BUBBLE_CONTROL_BUTTON_DP.dp)
             .shadow(4.dp, CircleShape)
-            .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+            // The fill shows on a light screen and the ring on a dark one.
+            .background(Color(0xFF2B2B33).copy(alpha = 0.92f), CircleShape)
+            .border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+            .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

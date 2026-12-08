@@ -93,6 +93,26 @@ fun ModelsSettingsPage(
     val asrStatus by appViewModel.asrStatus.collectAsState()
     val llmStatus by appViewModel.llmStatus.collectAsState()
     val selectedAsrModel by appViewModel.selectedAsrModel.collectAsState()
+    var deletingSpeech by remember { mutableStateOf(false) }
+    var deletingCleanup by remember { mutableStateOf(false) }
+
+    if (deletingSpeech) {
+        ConfirmModelDelete(
+            title = "Delete the speech model?",
+            text = "Dictation needs it. You would have to download it again " +
+                "(${selectedAsrModel.sizeLabel}).",
+            onDismiss = { deletingSpeech = false },
+            onDelete = { appViewModel.deleteAsrModel() }
+        )
+    }
+    if (deletingCleanup) {
+        ConfirmModelDelete(
+            title = "Delete the cleanup model?",
+            text = "Cleanup needs it. You would have to download it again (~2.6 GB).",
+            onDismiss = { deletingCleanup = false },
+            onDelete = { appViewModel.deleteLlmModel() }
+        )
+    }
 
     SettingsPage(SettingsGroup.MODELS.title, onBack) {
         SwitchItem(
@@ -123,7 +143,11 @@ fun ModelsSettingsPage(
                                 count = AsrModel.entries.size
                             )
                         ) {
-                            Text(model.displayName.removePrefix("Parakeet TDT 0.6B "))
+                            Text(
+                                model.displayName.removePrefix("Parakeet TDT 0.6B ").removeSuffix(" Small"),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
@@ -156,7 +180,7 @@ fun ModelsSettingsPage(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("✓ Ready", color = MaterialTheme.colorScheme.primary)
-                            TextButton(onClick = { appViewModel.deleteAsrModel() }) {
+                            TextButton(onClick = { deletingSpeech = true }) {
                                 Text("Delete", color = MaterialTheme.colorScheme.error)
                             }
                         }
@@ -175,9 +199,30 @@ fun ModelsSettingsPage(
             status = llmStatus,
             onDownload = { appViewModel.downloadLlmModel() },
             onCancel = { appViewModel.cancelLlmDownload() },
-            onDelete = { appViewModel.deleteLlmModel() }
+            onDelete = { deletingCleanup = true }
         )
     }
+}
+
+@Composable
+private fun ConfirmModelDelete(
+    title: String,
+    text: String,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                onDelete()
+            }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep") } }
+    )
 }
 
 @Composable
@@ -194,9 +239,9 @@ fun ProcessingSettingsPage(
 
     SettingsPage(SettingsGroup.PROCESSING.title, onBack) {
         SwitchItem(
-            title = "LLM Post-Processing",
-            description = if (llmReady) "Clean up grammar and punctuation with AI"
-            else "Download LLM model first",
+            title = "AI cleanup",
+            description = if (llmReady) "Clean up grammar and punctuation"
+            else "Download the cleanup model first",
             checked = settings.llmEnabled && llmReady,
             enabled = llmReady,
             onCheckedChange = {
@@ -205,7 +250,7 @@ fun ProcessingSettingsPage(
             }
         )
         SwitchItem(
-            title = "LLM on GPU",
+            title = "Cleanup on GPU",
             description = "Faster but uses more battery",
             checked = settings.llmGpu,
             enabled = settings.llmEnabled && llmReady,
