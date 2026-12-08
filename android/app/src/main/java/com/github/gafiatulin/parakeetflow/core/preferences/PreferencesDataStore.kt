@@ -50,6 +50,7 @@ class PreferencesDataStore @Inject constructor(
         val WORDS_COLOR = intPreferencesKey("words_color")
         val CUSTOM_WORDS = stringPreferencesKey("custom_words")
         val BUBBLE_CONTROLS_BESIDE = booleanPreferencesKey("bubble_controls_beside")
+        val LIVE_WORDS_ONE_LINE = booleanPreferencesKey("live_words_one_line")
         val MD_EXPORT_ENABLED = booleanPreferencesKey("md_export_enabled")
         val EXPORT_FOLDER_URI = stringPreferencesKey("export_folder_uri")
         val MD_CONTENT_MODE = stringPreferencesKey("md_content_mode")
@@ -82,6 +83,7 @@ class PreferencesDataStore @Inject constructor(
             wordsColor = prefs[Keys.WORDS_COLOR] ?: DEFAULT_BUBBLE_COLOR,
             customWords = CustomWords.decode(prefs[Keys.CUSTOM_WORDS].orEmpty()),
             bubbleControlsBeside = prefs[Keys.BUBBLE_CONTROLS_BESIDE] ?: true,
+            liveWordsOneLine = prefs[Keys.LIVE_WORDS_ONE_LINE] ?: false,
             mdExportEnabled = prefs[Keys.MD_EXPORT_ENABLED] ?: false,
             exportFolderUri = prefs[Keys.EXPORT_FOLDER_URI] ?: "",
             mdContentMode = prefs[Keys.MD_CONTENT_MODE]
@@ -170,6 +172,10 @@ class PreferencesDataStore @Inject constructor(
 
     suspend fun setBubbleControlsBeside(beside: Boolean) {
         context.dataStore.edit { it[Keys.BUBBLE_CONTROLS_BESIDE] = beside }
+    }
+
+    suspend fun setLiveWordsOneLine(oneLine: Boolean) {
+        context.dataStore.edit { it[Keys.LIVE_WORDS_ONE_LINE] = oneLine }
     }
 
     suspend fun setMdExportEnabled(enabled: Boolean) {

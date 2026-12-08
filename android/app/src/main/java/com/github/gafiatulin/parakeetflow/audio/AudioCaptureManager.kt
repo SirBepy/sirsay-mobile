@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** The audio of a running capture that is not in a finished piece; [chunkIndex] pieces came before it. */
+class PendingAudio(val chunkIndex: Int, val samples: FloatArray)
+
 @Singleton
 class AudioCaptureManager @Inject constructor(
     @param:ApplicationContext private val context: Context
@@ -41,9 +44,10 @@ class AudioCaptureManager @Inject constructor(
 
     // Pieces of the running capture for live transcription. The channel is
     // created per capture and closed in stopCapture so a consumer can finish.
-    // Both are guarded by accumulationLock.
+    // All three are guarded by accumulationLock.
     private var chunker: QuietPointChunker? = null
     private var chunkChannel: Channel<FloatArray>? = null
+    private var chunkCount = 0
     val currentChunks: ReceiveChannel<FloatArray>?
         get() = synchronized(accumulationLock) { chunkChannel }
 
@@ -123,6 +127,7 @@ class AudioCaptureManager @Inject constructor(
         synchronized(accumulationLock) {
             accumulatedSamples.clear()
             chunker = QuietPointChunker()
+            chunkCount = 0
             chunkChannel = Channel(Channel.UNLIMITED)
         }
     }
@@ -130,9 +135,17 @@ class AudioCaptureManager @Inject constructor(
     private fun accept(chunk: FloatArray) {
         synchronized(accumulationLock) {
             accumulatedSamples.add(chunk)
-            chunker?.add(chunk)?.forEach { chunkChannel?.trySend(it) }
+            chunker?.add(chunk)?.forEach {
+                chunkCount++
+                chunkChannel?.trySend(it)
+            }
         }
         _audioChunks.tryEmit(chunk)
+    }
+
+    /** Null when nothing is being captured. */
+    fun pendingAudio(): PendingAudio? = synchronized(accumulationLock) {
+        chunker?.let { PendingAudio(chunkCount, it.pending()) }
     }
 
     /** Pauses accumulation; the microphone keeps running but samples are dropped. */

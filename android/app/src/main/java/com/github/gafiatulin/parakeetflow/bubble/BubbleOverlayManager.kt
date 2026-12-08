@@ -58,6 +58,7 @@ class BubbleOverlayManager @Inject constructor() {
         private const val BUBBLE_RETURN_MS = 50L  // lets the bubble draw before the card goes
         private const val CARD_TEXT_LINES_DP = 144  // six lines of bodyLarge
         private const val BOTTOM_SAFE_MARGIN_DP = 64  // keep bubble above gesture nav area
+        private const val LIVE_GAP_DP = 12  // clears the pulsing bubble
     }
 
     private var windowManager: WindowManager? = null
@@ -80,6 +81,22 @@ class BubbleOverlayManager @Inject constructor() {
     private class CardWindow(val view: ComposeView, val owner: BubbleLifecycleOwner) {
         val visibility = MutableTransitionState(false).apply { targetState = true }
     }
+
+    // Live words shown while recording
+    private class LiveWindow(
+        val view: ComposeView,
+        val owner: BubbleLifecycleOwner,
+        val params: WindowManager.LayoutParams,
+        val panelHeight: Int
+    ) {
+        val visibility = MutableTransitionState(false).apply { targetState = true }
+        val growsUp = mutableStateOf(true)
+    }
+
+    private var live: LiveWindow? = null
+    private val liveWords = mutableStateOf("")
+    private var hasLiveWords = false
+    private var liveOneLine = false
 
     // State
     val phase = mutableStateOf(AppPhase.IDLE)
@@ -120,6 +137,7 @@ class BubbleOverlayManager @Inject constructor() {
         bubbleOpacity: Float,
         controlsBeside: Boolean,
         hapticFeedback: Boolean,
+        liveWordsOneLine: Boolean,
         onTap: () -> Unit,
         onHoldStart: () -> Unit,
         onHoldEnd: () -> Unit,
@@ -145,6 +163,7 @@ class BubbleOverlayManager @Inject constructor() {
         this.hapticsEnabled = hapticFeedback
         this.bubbleSizeDp = bubbleSizeDp
         this.bubbleColors = colors
+        this.liveOneLine = liveWordsOneLine
         controlsInsetPx = (BUBBLE_CONTROLS_INSET_DP * density).toInt()
         val containerDp = bubbleSizeDp + BUBBLE_PADDING_DP * 2
         bubbleSizePx = (containerDp * density).toInt()
@@ -221,6 +240,8 @@ class BubbleOverlayManager @Inject constructor() {
         bubbleView = view
         wm.addView(view, params)
         Log.d(TAG, "Bubble shown at ($currentX, $currentY)")
+        // The bubble can be re-created in the middle of a recording.
+        syncLivePanel()
     }
 
     // -- Drag handling --
@@ -351,6 +372,110 @@ class BubbleOverlayManager @Inject constructor() {
         try {
             wm.updateViewLayout(view, params)
         } catch (_: Exception) {}
+        positionLivePanel()
+    }
+
+    // -- Live words --
+
+    /** [words] is null when nothing may be shown, and empty before the first word. */
+    fun setLiveWords(words: String?) {
+        hasLiveWords = words != null
+        // Kept on null, so a leaving panel does not blank out first.
+        if (words != null) liveWords.value = words
+        syncLivePanel()
+    }
+
+    private fun syncLivePanel() {
+        val recording = phase.value == AppPhase.RECORDING || phase.value == AppPhase.PAUSED
+        val context = bubbleView?.context
+        if (recording && hasLiveWords && context != null) {
+            showLivePanel(context)
+        } else {
+            live?.visibility?.targetState = false
+        }
+    }
+
+    private fun showLivePanel(context: Context) {
+        live?.let {
+            it.visibility.targetState = true
+            return
+        }
+        val wm = windowManager ?: return
+
+        finishSnap()
+        val shadow = (CARD_SHADOW_DP * density).toInt()
+        val fontScale = context.resources.configuration.fontScale
+        val panelHeight = (liveWordsHeightDp(liveOneLine, fontScale) * density).toInt()
+        val circleLeft = currentX + (BUBBLE_PADDING_DP * density).toInt()
+        val circleSize = (bubbleSizeDp * density).toInt()
+        val edge = (if (onRightEdge.value) screenWidth - circleLeft - circleSize else circleLeft)
+            .coerceAtLeast(EDGE_MARGIN_PX)
+        val params = createOverlayParams(screenWidth - edge * 2 + shadow * 2, panelHeight + shadow * 2)
+            .apply {
+                gravity = Gravity.TOP or Gravity.LEFT
+                x = edge - shadow
+            }
+
+        val owner = BubbleLifecycleOwner()
+        val view = ComposeView(context)
+        val window = LiveWindow(view, owner, params, panelHeight)
+        val oneLine = liveOneLine
+        view.apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent {
+                Box(
+                    Modifier.fillMaxSize().padding(CARD_SHADOW_DP.dp),
+                    contentAlignment = if (window.growsUp.value) Alignment.BottomCenter else Alignment.TopCenter
+                ) {
+                    LiveWordsPanel(window.visibility, liveWords.value, oneLine, window.growsUp.value, onRightEdge.value)
+                }
+                // The window stays until the exit animation has finished.
+                val gone = window.visibility.isIdle && !window.visibility.currentState &&
+                    !window.visibility.targetState
+                LaunchedEffect(gone) { if (gone) removeLivePanel(window) }
+            }
+        }
+
+        owner.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        owner.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        owner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+
+        live = window
+        placeLivePanel(window)
+        wm.addView(view, params)
+    }
+
+    private fun placeLivePanel(window: LiveWindow) {
+        val circleTop = currentY + (BUBBLE_PADDING_DP * density).toInt()
+        val below = if (controlsBeside) 0 else (BUBBLE_CONTROLS_BELOW_HEIGHT_DP * density).toInt() +
+            (BUBBLE_PADDING_DP * density).toInt()
+        val placement = LivePanelPlacement.around(
+            circleTop = circleTop,
+            circleBottom = circleTop + (bubbleSizeDp * density).toInt() + below,
+            panelHeight = window.panelHeight,
+            gap = (LIVE_GAP_DP * density).toInt(),
+            minTop = EDGE_MARGIN_PX
+        )
+        window.growsUp.value = placement.growsUp
+        window.params.y = placement.top - (CARD_SHADOW_DP * density).toInt()
+    }
+
+    private fun positionLivePanel() {
+        val window = live ?: return
+        placeLivePanel(window)
+        try {
+            windowManager?.updateViewLayout(window.view, window.params)
+        } catch (_: Exception) {}
+    }
+
+    private fun removeLivePanel(window: LiveWindow) {
+        if (live !== window) return
+        live = null
+        window.owner.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        window.owner.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        window.owner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        try { windowManager?.removeView(window.view) } catch (_: Exception) {}
     }
 
     // -- Dismiss zone overlay --
@@ -527,6 +652,7 @@ class BubbleOverlayManager @Inject constructor() {
         phase.value = newPhase
         // Re-apply the window offset now that controls may have appeared or vanished.
         updateBubblePosition()
+        syncLivePanel()
     }
 
     val isShowing: Boolean
@@ -537,6 +663,7 @@ class BubbleOverlayManager @Inject constructor() {
         snapAnim = null
         hideDismissZone()
         removeCards()
+        live?.let(::removeLivePanel)
 
         lifecycleOwner?.let {
             it.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)

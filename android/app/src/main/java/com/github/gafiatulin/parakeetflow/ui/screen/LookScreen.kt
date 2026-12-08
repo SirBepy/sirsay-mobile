@@ -158,6 +158,16 @@ fun LookScreen(onBack: () -> Unit, settingsViewModel: SettingsViewModel) {
                 StayDemo(Color(settings.bubbleColor), settings.lingeringBubble)
 
                 SwitchItem(
+                    title = "Live words on one line",
+                    description = "While recording, show only the latest line instead of up to four",
+                    checked = settings.liveWordsOneLine,
+                    onCheckedChange = {
+                        settingsViewModel.setLiveWordsOneLine(it)
+                        refreshBubble()
+                    }
+                )
+
+                SwitchItem(
                     title = "Controls beside bubble",
                     description = "Show pause and cancel next to the bubble instead of below it",
                     checked = settings.bubbleControlsBeside,

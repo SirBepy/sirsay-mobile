@@ -63,6 +63,7 @@ class DictationService : Service() {
         observePhaseChanges()
         observeTextFieldFocus()
         observeRewritePreview()
+        observeLiveWords()
         Log.i(TAG, "DictationService created")
     }
 
@@ -148,6 +149,7 @@ class DictationService : Service() {
                 bubbleOpacity = settings.bubbleOpacity,
                 controlsBeside = settings.bubbleControlsBeside,
                 hapticFeedback = settings.hapticFeedback,
+                liveWordsOneLine = settings.liveWordsOneLine,
                 onTap = { orchestrator.toggleRecording() },
                 onHoldStart = { orchestrator.startRecording() },
                 onHoldEnd = { orchestrator.stopRecordingAndProcess() },
@@ -214,6 +216,12 @@ class DictationService : Service() {
                     }
                 }
             }
+        }
+    }
+
+    private fun observeLiveWords() {
+        serviceScope.launch {
+            serviceBridge.liveWords.collect { bubbleOverlayManager.setLiveWords(it) }
         }
     }
 

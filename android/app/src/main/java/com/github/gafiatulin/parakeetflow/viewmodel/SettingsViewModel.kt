@@ -29,6 +29,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesDataStore.setFillerFilterEnabled(enabled) }
     }
 
+    fun setLiveWordsOneLine(oneLine: Boolean) {
+        viewModelScope.launch { preferencesDataStore.setLiveWordsOneLine(oneLine) }
+    }
+
     fun setAllowEmDashes(allowed: Boolean) {
         viewModelScope.launch { preferencesDataStore.setAllowEmDashes(allowed) }
     }

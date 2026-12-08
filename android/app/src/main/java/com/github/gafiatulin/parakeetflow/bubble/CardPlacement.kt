@@ -40,3 +40,23 @@ data class CardPlacement(
         }
     }
 }
+
+/** The live words sit above the bubble, or below it when there is no room above. In px. */
+data class LivePanelPlacement(val top: Int, val growsUp: Boolean) {
+    companion object {
+        fun around(
+            circleTop: Int,
+            circleBottom: Int,
+            panelHeight: Int,
+            gap: Int,
+            minTop: Int
+        ): LivePanelPlacement {
+            val above = circleTop - gap - panelHeight
+            return if (above >= minTop) {
+                LivePanelPlacement(above, growsUp = true)
+            } else {
+                LivePanelPlacement(circleBottom + gap, growsUp = false)
+            }
+        }
+    }
+}

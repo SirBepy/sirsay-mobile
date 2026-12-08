@@ -54,6 +54,15 @@ class ServiceBridge @Inject constructor() {
         _running.value = running
     }
 
+    private val _liveWords = MutableStateFlow<String?>(null)
+
+    /** The words heard so far in this recording; null when they must not be shown. */
+    val liveWords: StateFlow<String?> = _liveWords
+
+    fun updateLiveWords(words: String?) {
+        _liveWords.value = words
+    }
+
     private val _rewritePreview = MutableStateFlow<RewritePreview?>(null)
     val rewritePreview: StateFlow<RewritePreview?> = _rewritePreview
 

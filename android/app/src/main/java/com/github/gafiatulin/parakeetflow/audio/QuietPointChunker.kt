@@ -39,6 +39,9 @@ class QuietPointChunker(
         return chunks
     }
 
+    /** A copy of the audio not yet in any piece. */
+    fun pending(): FloatArray = buffer.copyOf(size)
+
     /** Returns whatever is left once the recording ends. */
     fun flush(): FloatArray? {
         if (size == 0) return null

@@ -24,6 +24,8 @@ data class UserSettings(
     // While recording, show pause/cancel beside the bubble on the inward side
     // instead of below it.
     val bubbleControlsBeside: Boolean = true,
+    // The words shown while recording: one line, or a card of up to four.
+    val liveWordsOneLine: Boolean = false,
     // Transcript export
     val mdExportEnabled: Boolean = false,
     val exportFolderUri: String = "",

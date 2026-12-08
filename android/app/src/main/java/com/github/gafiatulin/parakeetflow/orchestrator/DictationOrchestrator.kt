@@ -33,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -77,6 +78,10 @@ class DictationOrchestrator @Inject constructor(
     private var isRecording = false
     private var chunkSession: ChunkTranscriptionSession? = null
     private var isTestRecording = false
+
+    // Tells a live update of an earlier recording apart from the current one.
+    @Volatile
+    private var recordingNumber = 0
 
     // Focus can leave a password field before transcription ends, so it is noted at the start too.
     private var startedInPassword = false
@@ -179,7 +184,13 @@ class DictationOrchestrator @Inject constructor(
             startedInPassword = contextReader.readCurrentContext().isPassword
             val replay = testAudio?.let(audioCaptureManager::startReplay)
             if (replay == null) audioCaptureManager.startCapture()
+            val number = ++recordingNumber
+            // Password text is never put on screen, so null keeps the live panel away.
+            serviceBridge.updateLiveWords(if (startedInPassword) null else "")
             pipelineLog.add("recording started, test=$isTestRecording asrReady=${transcriptionEngine.isReady} llmReady=${postProcessor.isReady}")
+            // Once a password field was seen, the audio may hold the password, so the
+            // words stay hidden for the rest of this recording.
+            var sawPassword = startedInPassword
             chunkSession = ChunkTranscriptionSession(
                 engine = transcriptionEngine,
                 chunks = checkNotNull(audioCaptureManager.currentChunks),
@@ -188,7 +199,18 @@ class DictationOrchestrator @Inject constructor(
                 hasSpeech = { chunk ->
                     SpeechActivityDetector.containsSpeech(chunk) ||
                         vadSegmenter.segments(chunk).isNotEmpty()
-                }
+                },
+                pendingAudio = if (startedInPassword) null else ({
+                    // Focus can move into a password field in the middle of a recording.
+                    sawPassword = sawPassword || contextReader.readCurrentContext().isPassword
+                    if (sawPassword) {
+                        serviceBridge.updateLiveWords(null)
+                        null
+                    } else {
+                        audioCaptureManager.pendingAudio()
+                    }
+                }),
+                onLive = { text -> showLiveWords(number, text) }
             )
             replay?.let { job ->
                 scope.launch {
@@ -203,7 +225,21 @@ class DictationOrchestrator @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start recording", e)
             isRecording = false
+            serviceBridge.updateLiveWords(null)
             handleError()
+        }
+    }
+
+    private suspend fun showLiveWords(number: Int, text: String) {
+        val words = CustomWords.apply(text, preferencesDataStore.settings.first().customWords)
+        // Start, stop and cancel run on the main thread, so none can slip in between.
+        withContext(Dispatchers.Main) {
+            if (!isRecording || number != recordingNumber || words == serviceBridge.liveWords.value) {
+                return@withContext
+            }
+            serviceBridge.updateLiveWords(words)
+            // Real dictations never reach this file; only self-test audio does.
+            if (isTestRecording) pipelineLog.add("live=[$words]")
         }
     }
 
@@ -238,6 +274,8 @@ class DictationOrchestrator @Inject constructor(
             return
         }
         isRecording = false
+        // Cleared so the next recording cannot open with these words.
+        serviceBridge.updateLiveWords(null)
         val isTest = isTestRecording
         val spokenIntoPassword = startedInPassword
         val session = chunkSession
@@ -372,6 +410,8 @@ class DictationOrchestrator @Inject constructor(
                 handleError()
             } finally {
                 // The early exits: no audio, no speech, an error.
+                // A session left open by an error would keep reading the next recording.
+                session?.cancel()
                 serviceBridge.hideRewritePreview(preview)
             }
         }
@@ -383,6 +423,7 @@ class DictationOrchestrator @Inject constructor(
     fun cancelRecording() {
         if (!isRecording) return
         isRecording = false
+        serviceBridge.updateLiveWords(null)
 
         chunkSession?.cancel()
         chunkSession = null
