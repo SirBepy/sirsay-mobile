@@ -33,10 +33,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +54,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.github.gafiatulin.parakeetflow.core.model.BubbleColors
 import com.github.gafiatulin.parakeetflow.ui.theme.ParakeetFlowTheme
+import kotlinx.coroutines.delay
 
 private const val ENTER_MS = 240
 private const val EXIT_MS = 160
@@ -63,6 +67,8 @@ private const val RESULT_LINES = 6
 private const val LINE_DP = 24 // line height of bodyLarge
 private const val PADDING_DP = 14
 private const val STATUS_DP = 60 // status row and the gap above it
+private const val SLOW_NOTE_DP = 52 // two lines of bodyMedium and the gap above them
+private const val SLOW_AFTER_MS = 10_000L
 private val OnLight = Color(0xFF2B1D00)
 
 /** Text colour that stays readable on any card colour the user picks. */
@@ -94,7 +100,8 @@ internal fun cardHeightDp(stopped: Boolean, oneLine: Boolean, fontScale: Float):
         oneLine -> 1
         else -> LIVE_LINES
     }
-    return lines * LINE_DP * fontScale + PADDING_DP * 2 + if (stopped) STATUS_DP else 0
+    val status = if (stopped) STATUS_DP + SLOW_NOTE_DP * fontScale else 0f
+    return lines * LINE_DP * fontScale + PADDING_DP * 2 + status
 }
 
 /**
@@ -110,10 +117,21 @@ fun DictationCard(
     onRight: Boolean,
     growsUp: Boolean,
     onUseMine: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onCancel: () -> Unit = {}
 ) {
     ParakeetFlowTheme(darkTheme = true) {
         val stage = content.stage
+        val working = stage == CardStage.TRANSCRIBING || stage == CardStage.REWRITING
+        // Counted from stop, across both working stages.
+        var slow by remember { mutableStateOf(false) }
+        LaunchedEffect(working) {
+            slow = false
+            if (working) {
+                delay(SLOW_AFTER_MS)
+                slow = true
+            }
+        }
         val background by animateColorAsState(
             targetValue = when (stage) {
                 CardStage.LISTENING -> MaterialTheme.colorScheme.surfaceContainerHighest
@@ -174,7 +192,19 @@ fun DictationCard(
                         )
                     }
                     AnimatedVisibility(
-                        visible = stage == CardStage.TRANSCRIBING || stage == CardStage.REWRITING,
+                        visible = working && slow,
+                        enter = fadeIn(tween(MORPH_MS)) + expandVertically(tween(MORPH_MS)),
+                        exit = fadeOut(tween(FADE_MS)) + shrinkVertically(tween(MORPH_MS))
+                    ) {
+                        Text(
+                            "This is taking a while. It is still being worked on.",
+                            color = foreground,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = working,
                         enter = fadeIn(tween(MORPH_MS)) + expandVertically(tween(MORPH_MS)),
                         exit = fadeOut(tween(FADE_MS)) + shrinkVertically(tween(MORPH_MS))
                     ) {
@@ -183,6 +213,8 @@ fun DictationCard(
                             foreground = foreground,
                             background = background,
                             onUseMine = onUseMine,
+                            cancellable = slow,
+                            onCancel = onCancel,
                             modifier = Modifier.padding(top = if (content.words.isBlank()) 0.dp else 12.dp)
                         )
                     }
@@ -198,6 +230,8 @@ private fun StatusRow(
     foreground: Color,
     background: Color,
     onUseMine: () -> Unit,
+    cancellable: Boolean,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -217,17 +251,29 @@ private fun StatusRow(
                 label = "status"
             ) { Text(it, color = foreground, style = MaterialTheme.typography.bodyMedium) }
         }
-        AnimatedVisibility(
-            visible = rewriting,
-            enter = fadeIn(tween(MORPH_MS)) + scaleIn(tween(MORPH_MS), initialScale = 0.92f)
-        ) {
-            Button(
-                onClick = onUseMine,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = foreground,
-                    contentColor = background
-                )
-            ) { Text("Use mine") }
+        // Cancel is last, so "Use mine" appearing never lands under a finger aimed at it.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AnimatedVisibility(
+                visible = rewriting,
+                enter = fadeIn(tween(MORPH_MS)) + scaleIn(tween(MORPH_MS), initialScale = 0.92f)
+            ) {
+                Button(
+                    onClick = onUseMine,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = foreground,
+                        contentColor = background
+                    )
+                ) { Text("Use mine") }
+            }
+            AnimatedVisibility(
+                visible = cancellable,
+                enter = fadeIn(tween(MORPH_MS)) + scaleIn(tween(MORPH_MS), initialScale = 0.92f)
+            ) {
+                TextButton(
+                    onClick = onCancel,
+                    colors = ButtonDefaults.textButtonColors(contentColor = foreground)
+                ) { Text("Cancel") }
+            }
         }
     }
 }

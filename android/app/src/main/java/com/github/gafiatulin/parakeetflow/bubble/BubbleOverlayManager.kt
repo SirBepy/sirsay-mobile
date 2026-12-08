@@ -8,6 +8,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,7 @@ class BubbleOverlayManager @Inject constructor() {
         private const val RESULT_LINGER_MS = 1800L
         private const val BOTTOM_SAFE_MARGIN_DP = 64  // keep bubble above gesture nav area
         private const val CARD_GAP_DP = 12  // clears the pulsing bubble
+        private const val BUBBLE_FADE_MS = 160L
     }
 
     private var windowManager: WindowManager? = null
@@ -87,6 +89,8 @@ class BubbleOverlayManager @Inject constructor() {
     private var liveOneLine = false
     private val cardPreview = mutableStateOf<RewritePreview?>(null)
     private var holdingPreview = false
+    private var previewEnded = false
+    private var bubbleHidden = false
 
     // State
     val phase = mutableStateOf(AppPhase.IDLE)
@@ -375,16 +379,20 @@ class BubbleOverlayManager @Inject constructor() {
         syncCard()
     }
 
-    /** The card the words were heard in carries on; the bubble stays a bubble. */
+    /** The card the words were heard in carries on; the bubble steps aside while it works. */
     fun showRewriteCard(preview: RewritePreview) {
         cardPreview.value = preview
         holdingPreview = true
+        previewEnded = false
         syncCard()
     }
 
     /** A finished rewrite stays readable for a moment; anything else leaves at once. */
     fun hideRewriteCard() {
         val preview = cardPreview.value ?: return
+        previewEnded = true
+        // The work is over, so the bubble is back even while the result is still up.
+        syncCard()
         val view = card?.view
         if (preview.result.value == null || view == null) {
             closePreview(preview)
@@ -410,6 +418,22 @@ class BubbleOverlayManager @Inject constructor() {
         } else {
             // The content is left as it is, so the leaving card does not change on the way out.
             card?.visibility?.targetState = false
+        }
+        // The card has its own spinner, so a second one on the bubble only gets in the way.
+        hideBubble(!recording && holdingPreview && !previewEnded && card != null)
+    }
+
+    private fun hideBubble(hide: Boolean) {
+        val view = bubbleView ?: return
+        if (bubbleHidden == hide) return
+        bubbleHidden = hide
+        view.animate().cancel()
+        if (hide) {
+            view.animate().alpha(0f).setDuration(BUBBLE_FADE_MS)
+                .withEndAction { view.visibility = View.INVISIBLE }
+        } else {
+            view.visibility = View.VISIBLE
+            view.animate().alpha(1f).setDuration(BUBBLE_FADE_MS)
         }
     }
 
@@ -464,7 +488,8 @@ class BubbleOverlayManager @Inject constructor() {
                         onRight = onRightEdge.value,
                         growsUp = window.growsUp.value,
                         onUseMine = { preview?.useMine?.complete(Unit) },
-                        onClose = { preview?.let(::closePreview) }
+                        onClose = { preview?.let(::closePreview) },
+                        onCancel = { preview?.cancel() }
                     )
                 }
                 // The window stays until the exit animation has finished.
@@ -621,6 +646,7 @@ class BubbleOverlayManager @Inject constructor() {
             }
         }
         bubbleView = null
+        bubbleHidden = false
         layoutParams = null
         Log.d(TAG, "Bubble dismissed")
     }

@@ -146,6 +146,17 @@ class LivePreviewTest {
     }
 
     @Test
+    fun finished_pieces_can_be_read_before_the_recording_is_closed() = runBlocking {
+        val chunks = Channel<FloatArray>(Channel.UNLIMITED)
+        val session = ChunkTranscriptionSession(engine, chunks, this)
+        chunks.send(tone(1f))
+        chunks.send(tone(2f))
+        withTimeout(5000) { while (session.processed < 2) delay(5) }
+        assertEquals("t1 t2", session.textSoFar)
+        session.cancel()
+    }
+
+    @Test
     fun a_failing_preview_does_not_cost_the_final_text() = runBlocking {
         val chunks = Channel<FloatArray>(Channel.UNLIMITED)
         val failed = CompletableDeferred<Unit>()

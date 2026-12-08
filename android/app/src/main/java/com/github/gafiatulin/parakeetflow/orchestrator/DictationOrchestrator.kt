@@ -25,9 +25,11 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -78,7 +80,9 @@ class DictationOrchestrator @Inject constructor(
     private var isRecording = false
     private var chunkSession: ChunkTranscriptionSession? = null
     private var isTestRecording = false
-    private var isProcessing = false
+
+    // The stopped dictation that is still being worked on.
+    private var processing: RewritePreview? = null
 
     // Tells a live update of an earlier recording apart from the current one.
     @Volatile
@@ -180,7 +184,7 @@ class DictationOrchestrator @Inject constructor(
             return
         }
         // The bubble stays tappable while the last dictation is still being worked on.
-        if (isProcessing) {
+        if (processing != null) {
             Log.w(TAG, "Still processing, ignoring startRecording()")
             return
         }
@@ -279,140 +283,161 @@ class DictationOrchestrator @Inject constructor(
             return
         }
         isRecording = false
-        isProcessing = true
         val isTest = isTestRecording
-        val spokenIntoPassword = sawPassword ||
-            runCatching { contextReader.readCurrentContext().isPassword }.getOrDefault(false)
+        // Read now: the user may be in another app by the time a slow dictation is given up.
+        val stoppedIn = runCatching { contextReader.readCurrentContext() }.getOrNull()
+        val spokenIntoPassword = sawPassword || stoppedIn?.isPassword == true
         // The card keeps showing these while the full transcript is worked on.
         val heard = if (spokenIntoPassword) "" else serviceBridge.liveWords.value.orEmpty()
         val session = chunkSession
         chunkSession = null
+        val preview = RewritePreview(heard)
+        processing = preview
 
         scope.launch {
-            val preview = RewritePreview(heard)
+            // What History gets on cancel: the live words, then the full transcript.
+            var transcribed = heard
+            var secret = spokenIntoPassword
+            var audioMillis = 0L
+            var rewrite: Deferred<String>? = null
             try {
-                serviceBridge.updatePhase(AppPhase.PROCESSING)
-                serviceBridge.showRewritePreview(preview)
-                // Cleared so the next recording cannot open with these words.
-                serviceBridge.updateLiveWords(null)
-                feedbackManager.onRecordingStop()
+                val finished = preview.unlessCancelled {
+                    serviceBridge.updatePhase(AppPhase.PROCESSING)
+                    serviceBridge.showRewritePreview(preview)
+                    // Cleared so the next recording cannot open with these words.
+                    serviceBridge.updateLiveWords(null)
+                    feedbackManager.onRecordingStop()
 
-                // 1. Stop recording, get all accumulated audio samples
-                val doneAtStop = session?.processed ?: 0
-                val samples = audioCaptureManager.stopCapture()
-                val processingStart = System.currentTimeMillis()
-                pipelineLog.add("stopped, test=$isTest samples=${samples.size} peak=${samples.maxOfOrNull { kotlin.math.abs(it) }}")
-                if (samples.isEmpty() || session == null) {
-                    Log.d(TAG, "No audio samples captured")
-                    session?.cancel()
-                    serviceBridge.updatePhase(AppPhase.IDLE)
-                    return@launch
-                }
-                Log.d(TAG, "Captured ${samples.size} samples (${samples.size / AudioCaptureManager.SAMPLE_RATE}s)")
-                val audioMillis = (samples.size * 1000L) / AudioCaptureManager.SAMPLE_RATE
-
-                // 2. Transcribe: most pieces were done while recording, the rest finish here.
-                val transcript = session.finish()
-                if (transcript == null) {
-                    pipelineLog.add("end: ASR engine could not initialize")
-                    handleError()
-                    return@launch
-                }
-                if (transcript.speechChunks == 0) {
-                    pipelineLog.add("end: speech gate rejected capture")
-                    serviceBridge.updatePhase(AppPhase.IDLE)
-                    return@launch
-                }
-                val asrMillis = System.currentTimeMillis() - processingStart
-                pipelineLog.add("chunks=${transcript.chunkSizes} doneAtStop=$doneAtStop asrDir=${modelManager.getAsrModelDir().name}")
-                val settings = preferencesDataStore.settings.first()
-                val rawText = CustomWords.apply(transcript.text, settings.customWords)
-                if (rawText.isBlank()) {
-                    pipelineLog.add("end: empty transcription")
-                    serviceBridge.updatePhase(AppPhase.IDLE)
-                    return@launch
-                }
-                Log.d(TAG, "Raw transcription: $rawText")
-
-                // 3. Filter filler words
-                val filteredText = if (settings.fillerFilterEnabled) {
-                    FillerWordFilter.filter(rawText)
-                } else {
-                    rawText
-                }
-                Log.d(TAG, "Filtered text: $filteredText")
-                // A spoken spelling correction is applied with or without the cleanup model.
-                val correctedText = SpelledCorrection.apply(filteredText)
-
-                // 4. Read context from the currently focused app
-                val appContext = contextReader.readCurrentContext()
-                    .let { it.copy(isPassword = it.isPassword || spokenIntoPassword) }
-                Log.d(TAG, "App context: ${appContext.appLabel} / ${appContext.activityTitle}")
-
-                // 5. LLM post-processing (if enabled and available)
-                val llmStart = System.currentTimeMillis()
-                val skipCleanup = filteredText == rawText && promptBuilder.canSkipCleanup(rawText)
-                var keptMine = false
-                val chosenText = if (settings.llmEnabled && !skipCleanup) {
-                    // Not a child of this job: "Use mine" inserts without waiting for it.
-                    val rewrite = scope.async {
-                        // Waits out a model that is still loading instead of inserting raw text.
-                        initializeLlm()
-                        postProcessor.cleanup(correctedText, appContext, settings.allowEmDashes)
+                    // 1. Stop recording, get all accumulated audio samples
+                    val doneAtStop = session?.processed ?: 0
+                    val samples = audioCaptureManager.stopCapture()
+                    val processingStart = System.currentTimeMillis()
+                    pipelineLog.add("stopped, test=$isTest samples=${samples.size} peak=${samples.maxOfOrNull { kotlin.math.abs(it) }}")
+                    if (samples.isEmpty() || session == null) {
+                        Log.d(TAG, "No audio samples captured")
+                        session?.cancel()
+                        serviceBridge.updatePhase(AppPhase.IDLE)
+                        return@unlessCancelled
                     }
-                    // Password text is never put on screen.
-                    if (appContext.isPassword) {
-                        serviceBridge.hideRewritePreview(preview)
+                    Log.d(TAG, "Captured ${samples.size} samples (${samples.size / AudioCaptureManager.SAMPLE_RATE}s)")
+                    audioMillis =(samples.size * 1000L) / AudioCaptureManager.SAMPLE_RATE
+
+                    // 2. Transcribe: most pieces were done while recording, the rest finish here.
+                    val transcript = session.finish()
+                    if (transcript == null) {
+                        pipelineLog.add("end: ASR engine could not initialize")
+                        handleError()
+                        return@unlessCancelled
+                    }
+                    if (transcript.speechChunks == 0) {
+                        pipelineLog.add("end: speech gate rejected capture")
+                        serviceBridge.updatePhase(AppPhase.IDLE)
+                        return@unlessCancelled
+                    }
+                    val asrMillis = System.currentTimeMillis() - processingStart
+                    pipelineLog.add("chunks=${transcript.chunkSizes} doneAtStop=$doneAtStop asrDir=${modelManager.getAsrModelDir().name}")
+                    val settings = preferencesDataStore.settings.first()
+                    val rawText = CustomWords.apply(transcript.text, settings.customWords)
+                    if (rawText.isBlank()) {
+                        pipelineLog.add("end: empty transcription")
+                        serviceBridge.updatePhase(AppPhase.IDLE)
+                        return@unlessCancelled
+                    }
+                    Log.d(TAG, "Raw transcription: $rawText")
+
+                    // 3. Filter filler words
+                    val filteredText = if (settings.fillerFilterEnabled) {
+                        FillerWordFilter.filter(rawText)
                     } else {
-                        preview.words.value = rawText
+                        rawText
                     }
-                    preview.choose(rawText, rewrite).also { keptMine = preview.useMine.isCompleted }
-                } else {
-                    correctedText
+                    Log.d(TAG, "Filtered text: $filteredText")
+                    // A spoken spelling correction is applied with or without the cleanup model.
+                    val correctedText = SpelledCorrection.apply(filteredText)
+
+                    // 4. Read context from the currently focused app
+                    val appContext = contextReader.readCurrentContext()
+                        .let { it.copy(isPassword = it.isPassword || spokenIntoPassword) }
+                    Log.d(TAG, "App context: ${appContext.appLabel} / ${appContext.activityTitle}")
+                    secret = appContext.isPassword
+                    transcribed = rawText
+
+                    // 5. LLM post-processing (if enabled and available)
+                    val llmStart = System.currentTimeMillis()
+                    val skipCleanup = filteredText == rawText && promptBuilder.canSkipCleanup(rawText)
+                    var keptMine = false
+                    val chosenText = if (settings.llmEnabled && !skipCleanup) {
+                        // Not a child of this job: "Use mine" inserts without waiting for it.
+                        val pending = scope.async {
+                            // Waits out a model that is still loading instead of inserting raw text.
+                            initializeLlm()
+                            postProcessor.cleanup(correctedText, appContext, settings.allowEmDashes)
+                        }
+                        rewrite = pending
+                        // Password text is never put on screen; the card stays for its Cancel.
+                        if (!appContext.isPassword) preview.words.value = rawText
+                        preview.choose(rawText, pending).also { keptMine = preview.useMine.isCompleted }
+                    } else {
+                        correctedText
+                    }
+                    val cleanedText = if (settings.allowEmDashes) chosenText else DashFilter.filter(chosenText)
+                    val llmMillis = System.currentTimeMillis() - llmStart
+                    // From here Cancel does nothing; if it came first, nothing is shown or typed.
+                    if (!preview.seal()) awaitCancellation()
+                    // The card shows the rewrite for a moment after it is inserted.
+                    if (settings.llmEnabled && !skipCleanup && !keptMine && !appContext.isPassword) {
+                        preview.result.value = cleanedText
+                    }
+                    Log.d(TAG, "Cleaned text: $cleanedText")
+
+                    pipelineLog.add("asr=${asrMillis}ms llm=${llmMillis}ms llmReady=${postProcessor.isReady} skipped=$skipCleanup keptMine=$keptMine")
+                    // Real dictations never reach this file; only self-test audio does.
+                    if (isTest) pipelineLog.add("raw=[$rawText] cleaned=[$cleanedText]")
+
+                    // 6. Insert text at the cursor
+                    serviceBridge.hideRewritePreview(preview)
+                    serviceBridge.updatePhase(AppPhase.INSERTING)
+                    val inserted = textInserter.insert(cleanedText, sensitive = appContext.isPassword)
+                    if (!inserted) {
+                        Log.i(TAG, "No text field or insertion failed")
+                    }
+
+                    // 7. Save to history
+                    val record = TranscriptionRecord(
+                        id = UUID.randomUUID().toString(),
+                        rawText = rawText,
+                        filteredText = filteredText,
+                        cleanedText = cleanedText,
+                        appContext = appContext.appLabel,
+                        timestampMillis = System.currentTimeMillis(),
+                        durationMillis = audioMillis,
+                        asrMillis = asrMillis,
+                        llmMillis = llmMillis,
+                        totalMillis = System.currentTimeMillis() - processingStart
+                    )
+                    // Text dictated into a password field is never stored.
+                    if (!appContext.isPassword) {
+                        historyRepository.add(record)
+
+                        // 8. Optional best-effort export without delaying idle.
+                        scope.launch { transcriptExporter.export(record, samples, settings) }
+                    }
+
+                    serviceBridge.updatePhase(AppPhase.IDLE)
+                    pipelineLog.add("end: done, inserted=$inserted")
                 }
-                val cleanedText = if (settings.allowEmDashes) chosenText else DashFilter.filter(chosenText)
-                val llmMillis = System.currentTimeMillis() - llmStart
-                // The card shows the rewrite for a moment after it is inserted.
-                if (settings.llmEnabled && !skipCleanup && !keptMine && !appContext.isPassword) {
-                    preview.result.value = cleanedText
+                if (!finished) {
+                    serviceBridge.hideRewritePreview(preview)
+                    serviceBridge.updatePhase(AppPhase.IDLE)
+                    pipelineLog.add("end: cancelled by user")
+                    if (!secret) {
+                        // Pieces finished after stop can be more than the live words.
+                        val words = preferencesDataStore.settings.first().customWords
+                        val pieces = CustomWords.apply(session?.textSoFar.orEmpty(), words)
+                        val longest = if (pieces.length > transcribed.length) pieces else transcribed
+                        keepCancelled(longest, stoppedIn?.appLabel.orEmpty(), audioMillis)
+                    }
                 }
-                Log.d(TAG, "Cleaned text: $cleanedText")
-
-                pipelineLog.add("asr=${asrMillis}ms llm=${llmMillis}ms llmReady=${postProcessor.isReady} skipped=$skipCleanup keptMine=$keptMine")
-                // Real dictations never reach this file; only self-test audio does.
-                if (isTest) pipelineLog.add("raw=[$rawText] cleaned=[$cleanedText]")
-
-                // 6. Insert text at the cursor
-                serviceBridge.hideRewritePreview(preview)
-                serviceBridge.updatePhase(AppPhase.INSERTING)
-                val inserted = textInserter.insert(cleanedText, sensitive = appContext.isPassword)
-                if (!inserted) {
-                    Log.i(TAG, "No text field or insertion failed")
-                }
-
-                // 7. Save to history
-                val record = TranscriptionRecord(
-                    id = UUID.randomUUID().toString(),
-                    rawText = rawText,
-                    filteredText = filteredText,
-                    cleanedText = cleanedText,
-                    appContext = appContext.appLabel,
-                    timestampMillis = System.currentTimeMillis(),
-                    durationMillis = audioMillis,
-                    asrMillis = asrMillis,
-                    llmMillis = llmMillis,
-                    totalMillis = System.currentTimeMillis() - processingStart
-                )
-                // Text dictated into a password field is never stored.
-                if (!appContext.isPassword) {
-                    historyRepository.add(record)
-
-                    // 8. Optional best-effort export without delaying idle.
-                    scope.launch { transcriptExporter.export(record, samples, settings) }
-                }
-
-                serviceBridge.updatePhase(AppPhase.IDLE)
-                pipelineLog.add("end: done, inserted=$inserted")
 
             } catch (e: CancellationException) {
                 throw e
@@ -425,10 +450,27 @@ class DictationOrchestrator @Inject constructor(
                 // The early exits: no audio, no speech, an error.
                 // A session left open by an error would keep reading the next recording.
                 session?.cancel()
+                rewrite?.cancel()
                 serviceBridge.hideRewritePreview(preview)
-                isProcessing = false
+                if (processing === preview) processing = null
             }
         }
+    }
+
+    /** A cancelled dictation is not typed anywhere, but History can still give it back. */
+    private suspend fun keepCancelled(text: String, appLabel: String, audioMillis: Long) {
+        if (text.isBlank()) return
+        historyRepository.add(
+            TranscriptionRecord(
+                id = UUID.randomUUID().toString(),
+                rawText = text,
+                filteredText = text,
+                cleanedText = text,
+                appContext = appLabel,
+                timestampMillis = System.currentTimeMillis(),
+                durationMillis = audioMillis
+            )
+        )
     }
 
     /**
@@ -459,7 +501,7 @@ class DictationOrchestrator @Inject constructor(
         scope.cancel()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         // A pipeline cancelled before it began never reaches its finally.
-        isProcessing = false
+        processing = null
         try {
             transcriptionEngine.release()
         } catch (e: Exception) {

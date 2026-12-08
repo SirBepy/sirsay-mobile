@@ -41,6 +41,11 @@ class ChunkTranscriptionSession(
     var processed = 0
         private set
 
+    /** The text of the pieces transcribed so far, for a dictation given up before the end. */
+    @Volatile
+    var textSoFar = ""
+        private set
+
     // Set by finish(): from then on a preview decode would only delay the final text.
     @Volatile
     private var stopping = false
@@ -66,7 +71,10 @@ class ChunkTranscriptionSession(
                 if (hasSpeech(chunk)) {
                     speechChunks++
                     val text = engine.transcribe(chunk).trim()
-                    if (text.isNotEmpty()) texts += text
+                    if (text.isNotEmpty()) {
+                        texts += text
+                        textSoFar = texts.joinToString(" ")
+                    }
                 }
                 processed++
             }
