@@ -83,13 +83,24 @@ internal fun SwitchItem(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ModelsSettingsPage(onBack: () -> Unit, appViewModel: AppViewModel) {
+fun ModelsSettingsPage(
+    onBack: () -> Unit,
+    appViewModel: AppViewModel,
+    settingsViewModel: SettingsViewModel
+) {
     val context = LocalContext.current
+    val settings by settingsViewModel.settings.collectAsState()
     val asrStatus by appViewModel.asrStatus.collectAsState()
     val llmStatus by appViewModel.llmStatus.collectAsState()
     val selectedAsrModel by appViewModel.selectedAsrModel.collectAsState()
 
     SettingsPage(SettingsGroup.MODELS.title, onBack) {
+        SwitchItem(
+            title = "Load at phone start",
+            description = "The bubble is ready after a restart or app update",
+            checked = settings.loadAtStart,
+            onCheckedChange = { settingsViewModel.setLoadAtStart(it) }
+        )
         Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("Speech Recognition", style = MaterialTheme.typography.titleMedium)

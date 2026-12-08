@@ -57,6 +57,7 @@ class PreferencesDataStore @Inject constructor(
         val MD_FRONTMATTER = booleanPreferencesKey("md_frontmatter")
         val AUDIO_EXPORT_ENABLED = booleanPreferencesKey("audio_export_enabled")
         val AUDIO_FOLDER_URI = stringPreferencesKey("audio_folder_uri")
+        val LOAD_AT_START = booleanPreferencesKey("load_at_start")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -73,6 +74,7 @@ class PreferencesDataStore @Inject constructor(
             autoCapitalize = prefs[Keys.AUTO_CAPITALIZE] ?: true,
             autoPunctuation = prefs[Keys.AUTO_PUNCTUATION] ?: true,
             llmGpu = prefs[Keys.LLM_GPU] ?: true,
+            loadAtStart = prefs[Keys.LOAD_AT_START] ?: true,
             lingeringBubble = prefs[Keys.LINGERING_BUBBLE] ?: false,
             hfToken = prefs[Keys.HF_TOKEN] ?: "",
             bubbleSizeDp = prefs[Keys.BUBBLE_SIZE_DP] ?: 64,
@@ -128,6 +130,10 @@ class PreferencesDataStore @Inject constructor(
 
     suspend fun setAutoPunctuation(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_PUNCTUATION] = enabled }
+    }
+
+    suspend fun setLoadAtStart(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LOAD_AT_START] = enabled }
     }
 
     suspend fun setLlmGpu(enabled: Boolean) {

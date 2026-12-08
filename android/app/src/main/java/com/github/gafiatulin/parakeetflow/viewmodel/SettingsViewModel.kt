@@ -21,6 +21,10 @@ class SettingsViewModel @Inject constructor(
     val settings: StateFlow<UserSettings> = preferencesDataStore.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettings())
 
+    fun setLoadAtStart(enabled: Boolean) {
+        viewModelScope.launch { preferencesDataStore.setLoadAtStart(enabled) }
+    }
+
     fun setLlmEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesDataStore.setLlmEnabled(enabled) }
     }

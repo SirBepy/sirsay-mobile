@@ -12,6 +12,8 @@ data class UserSettings(
     val autoCapitalize: Boolean = true,
     val autoPunctuation: Boolean = true,
     val llmGpu: Boolean = true,
+    // Start listening, and load the models, when the phone starts or the app is updated.
+    val loadAtStart: Boolean = true,
     val lingeringBubble: Boolean = false,
     val hfToken: String = "",
     // Bubble appearance

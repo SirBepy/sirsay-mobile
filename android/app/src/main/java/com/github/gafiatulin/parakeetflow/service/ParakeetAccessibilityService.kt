@@ -1,13 +1,34 @@
 package com.github.gafiatulin.parakeetflow.service
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.github.gafiatulin.parakeetflow.core.preferences.PreferencesDataStore
+import com.github.gafiatulin.parakeetflow.model.ModelManager
+import com.github.gafiatulin.parakeetflow.orchestrator.PipelineLog
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/** Until setup is finished the bubble cannot show or transcribe, so nothing is loaded. */
+internal fun loadsAtStart(
+    enabled: Boolean,
+    micGranted: Boolean,
+    overlayGranted: Boolean,
+    speechModelReady: Boolean
+) = enabled && micGranted && overlayGranted && speechModelReady
 
 @AndroidEntryPoint
 class ParakeetAccessibilityService : AccessibilityService() {
@@ -17,6 +38,11 @@ class ParakeetAccessibilityService : AccessibilityService() {
     }
 
     @Inject lateinit var serviceBridge: ServiceBridge
+    @Inject lateinit var preferencesDataStore: PreferencesDataStore
+    @Inject lateinit var modelManager: ModelManager
+    @Inject lateinit var pipelineLog: PipelineLog
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -38,6 +64,31 @@ class ParakeetAccessibilityService : AccessibilityService() {
         }
 
         Log.i(TAG, "Accessibility service connected")
+        startListeningIfWanted()
+    }
+
+    /**
+     * Android connects this service after a restart (once the phone is first unlocked) and
+     * after an app update, so listening can start without the app being opened.
+     */
+    private fun startListeningIfWanted() = scope.launch {
+        val wanted = loadsAtStart(
+            enabled = preferencesDataStore.settings.first().loadAtStart,
+            micGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED,
+            overlayGranted = Settings.canDrawOverlays(this@ParakeetAccessibilityService),
+            speechModelReady = modelManager.isAsrModelReady(modelManager.selectedAsrModel.value)
+        )
+        pipelineLog.add("accessibility connected, load at start=$wanted")
+        if (!wanted) return@launch
+        // Not startForegroundService: if Android then refused the foreground notification,
+        // the app would crash and take this accessibility service with it.
+        runCatching {
+            startService(
+                Intent(this@ParakeetAccessibilityService, DictationService::class.java)
+                    .setAction(DictationService.ACTION_START)
+            )
+        }.onFailure { pipelineLog.add("load at start refused ${it.javaClass.simpleName}") }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -75,6 +126,7 @@ class ParakeetAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         serviceBridge.accessibilityService = null
         serviceBridge.updateTextFieldFocused(false)
         Log.i(TAG, "Accessibility service destroyed")

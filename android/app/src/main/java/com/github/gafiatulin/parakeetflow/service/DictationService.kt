@@ -21,6 +21,7 @@ import com.github.gafiatulin.parakeetflow.bubble.BubbleOverlayManager
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
 import com.github.gafiatulin.parakeetflow.core.preferences.PreferencesDataStore
 import com.github.gafiatulin.parakeetflow.orchestrator.DictationOrchestrator
+import com.github.gafiatulin.parakeetflow.orchestrator.PipelineLog
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +53,7 @@ class DictationService : Service() {
     @Inject lateinit var serviceBridge: ServiceBridge
     @Inject lateinit var bubbleOverlayManager: BubbleOverlayManager
     @Inject lateinit var preferencesDataStore: PreferencesDataStore
+    @Inject lateinit var pipelineLog: PipelineLog
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var dismissedByUser = false
@@ -76,7 +78,17 @@ class DictationService : Service() {
             return START_NOT_STICKY
         }
         // Always ensure foreground notification is up to satisfy the system
-        startForegroundWithNotification()
+        try {
+            startForegroundWithNotification()
+        } catch (e: Exception) {
+            // Android can refuse a microphone service started from the background. A crash
+            // would also switch the accessibility service off, so give up on listening.
+            Log.e(TAG, "Foreground start refused", e)
+            pipelineLog.add("foreground start refused ${e.javaClass.simpleName}")
+            serviceScope.cancel()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         serviceBridge.updateRunning(intent?.action != ACTION_STOP)
 
         when (intent?.action) {

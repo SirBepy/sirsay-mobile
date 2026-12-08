@@ -185,7 +185,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         composable(SettingsGroup.MODELS.route) {
-                            ModelsSettingsPage(back, appViewModel)
+                            ModelsSettingsPage(back, appViewModel, settingsViewModel)
                         }
                         composable(SettingsGroup.PROCESSING.route) {
                             ProcessingSettingsPage(back, appViewModel, settingsViewModel)
