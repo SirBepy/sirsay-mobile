@@ -5,7 +5,6 @@ import com.github.gafiatulin.parakeetflow.asr.LivePreview
 import com.github.gafiatulin.parakeetflow.asr.TranscriptionEngine
 import com.github.gafiatulin.parakeetflow.audio.AudioCaptureManager.Companion.SAMPLE_RATE
 import com.github.gafiatulin.parakeetflow.audio.PendingAudio
-import com.github.gafiatulin.parakeetflow.bubble.LivePanelPlacement
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -53,12 +52,6 @@ class LivePreviewTest {
     fun a_finished_piece_starts_the_preview_over() = runBlocking {
         preview.update(PendingAudio(0, seconds(5)))
         assertEquals("w2", preview.update(PendingAudio(1, seconds(2))))
-    }
-
-    @Test
-    fun the_panel_goes_below_the_bubble_when_there_is_no_room_above() {
-        assertEquals(LivePanelPlacement(780, true), LivePanelPlacement.around(1000, 1100, 200, 20, 16))
-        assertEquals(LivePanelPlacement(220, false), LivePanelPlacement.around(100, 200, 200, 20, 16))
     }
 
     /** Engine whose text names the first sample, so pieces and previews can be told apart. */

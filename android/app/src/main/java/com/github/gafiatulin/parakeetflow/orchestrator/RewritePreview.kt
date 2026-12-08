@@ -6,11 +6,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.selects.select
 
 /**
- * One dictation's card, on screen from the moment recording stops. [words] is null while
- * transcribing; [useMine] completes if the user keeps their own words.
+ * One dictation's card from the moment recording stops. It starts with the words [heard] live,
+ * [words] is null while transcribing, [result] is the finished rewrite and [useMine] completes
+ * if the user keeps their own words.
  */
-class RewritePreview {
+class RewritePreview(val heard: String = "") {
     val words = MutableStateFlow<String?>(null)
+    val result = MutableStateFlow<String?>(null)
     val useMine = CompletableDeferred<Unit>()
 
     /** The rewrite, unless the user asks for [rawText] first, which also cancels the rewrite. */

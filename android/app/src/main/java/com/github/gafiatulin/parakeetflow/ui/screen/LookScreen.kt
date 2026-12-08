@@ -37,7 +37,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.github.gafiatulin.parakeetflow.bubble.RewriteCard
+import com.github.gafiatulin.parakeetflow.bubble.CardContent
+import com.github.gafiatulin.parakeetflow.bubble.CardStage
+import com.github.gafiatulin.parakeetflow.bubble.DictationCard
 import com.github.gafiatulin.parakeetflow.bubble.bubbleFace
 import com.github.gafiatulin.parakeetflow.bubble.bubbleIconSize
 import com.github.gafiatulin.parakeetflow.core.model.BubbleColors
@@ -242,14 +244,19 @@ private fun MomentPreview(moment: Moment, colors: BubbleColors, sizeDp: Int, opa
                 } else {
                     val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
                     Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                        RewriteCard(
+                        DictationCard(
                             visibility = visibility,
-                            words = SAMPLE_WORDS.takeIf { shown == Moment.WORDS },
-                            bubbleSizeDp = sizeDp,
+                            content = if (shown == Moment.WORDS) {
+                                CardContent(CardStage.REWRITING, SAMPLE_WORDS)
+                            } else {
+                                CardContent(CardStage.TRANSCRIBING, "")
+                            },
                             colors = colors,
+                            oneLine = false,
                             onRight = true,
                             growsUp = false,
-                            onUseMine = {}
+                            onUseMine = {},
+                            onClose = {}
                         )
                     }
                 }

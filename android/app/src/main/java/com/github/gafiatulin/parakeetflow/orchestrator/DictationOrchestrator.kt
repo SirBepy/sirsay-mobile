@@ -78,13 +78,16 @@ class DictationOrchestrator @Inject constructor(
     private var isRecording = false
     private var chunkSession: ChunkTranscriptionSession? = null
     private var isTestRecording = false
+    private var isProcessing = false
 
     // Tells a live update of an earlier recording apart from the current one.
     @Volatile
     private var recordingNumber = 0
 
-    // Focus can leave a password field before transcription ends, so it is noted at the start too.
-    private var startedInPassword = false
+    // Set once the recording has seen a password field: focus can leave it before the
+    // transcript exists, and that text must not be shown or stored.
+    @Volatile
+    private var sawPassword = false
 
     // The service and a recording can both ask for the speech model at once.
     private val asrInitLock = Mutex()
@@ -176,21 +179,23 @@ class DictationOrchestrator @Inject constructor(
             Log.w(TAG, "Already recording, ignoring startRecording()")
             return
         }
+        // The bubble stays tappable while the last dictation is still being worked on.
+        if (isProcessing) {
+            Log.w(TAG, "Still processing, ignoring startRecording()")
+            return
+        }
 
         try {
             isRecording = true
             serviceBridge.updatePhase(AppPhase.RECORDING)
             isTestRecording = testAudio != null
-            startedInPassword = contextReader.readCurrentContext().isPassword
+            sawPassword = contextReader.readCurrentContext().isPassword
             val replay = testAudio?.let(audioCaptureManager::startReplay)
             if (replay == null) audioCaptureManager.startCapture()
             val number = ++recordingNumber
             // Password text is never put on screen, so null keeps the live panel away.
-            serviceBridge.updateLiveWords(if (startedInPassword) null else "")
+            serviceBridge.updateLiveWords(if (sawPassword) null else "")
             pipelineLog.add("recording started, test=$isTestRecording asrReady=${transcriptionEngine.isReady} llmReady=${postProcessor.isReady}")
-            // Once a password field was seen, the audio may hold the password, so the
-            // words stay hidden for the rest of this recording.
-            var sawPassword = startedInPassword
             chunkSession = ChunkTranscriptionSession(
                 engine = transcriptionEngine,
                 chunks = checkNotNull(audioCaptureManager.currentChunks),
@@ -200,7 +205,7 @@ class DictationOrchestrator @Inject constructor(
                     SpeechActivityDetector.containsSpeech(chunk) ||
                         vadSegmenter.segments(chunk).isNotEmpty()
                 },
-                pendingAudio = if (startedInPassword) null else ({
+                pendingAudio = if (sawPassword) null else ({
                     // Focus can move into a password field in the middle of a recording.
                     sawPassword = sawPassword || contextReader.readCurrentContext().isPassword
                     if (sawPassword) {
@@ -274,18 +279,22 @@ class DictationOrchestrator @Inject constructor(
             return
         }
         isRecording = false
-        // Cleared so the next recording cannot open with these words.
-        serviceBridge.updateLiveWords(null)
+        isProcessing = true
         val isTest = isTestRecording
-        val spokenIntoPassword = startedInPassword
+        val spokenIntoPassword = sawPassword ||
+            runCatching { contextReader.readCurrentContext().isPassword }.getOrDefault(false)
+        // The card keeps showing these while the full transcript is worked on.
+        val heard = if (spokenIntoPassword) "" else serviceBridge.liveWords.value.orEmpty()
         val session = chunkSession
         chunkSession = null
 
         scope.launch {
-            val preview = RewritePreview()
+            val preview = RewritePreview(heard)
             try {
                 serviceBridge.updatePhase(AppPhase.PROCESSING)
                 serviceBridge.showRewritePreview(preview)
+                // Cleared so the next recording cannot open with these words.
+                serviceBridge.updateLiveWords(null)
                 feedbackManager.onRecordingStop()
 
                 // 1. Stop recording, get all accumulated audio samples
@@ -363,6 +372,10 @@ class DictationOrchestrator @Inject constructor(
                 }
                 val cleanedText = if (settings.allowEmDashes) chosenText else DashFilter.filter(chosenText)
                 val llmMillis = System.currentTimeMillis() - llmStart
+                // The card shows the rewrite for a moment after it is inserted.
+                if (settings.llmEnabled && !skipCleanup && !keptMine && !appContext.isPassword) {
+                    preview.result.value = cleanedText
+                }
                 Log.d(TAG, "Cleaned text: $cleanedText")
 
                 pipelineLog.add("asr=${asrMillis}ms llm=${llmMillis}ms llmReady=${postProcessor.isReady} skipped=$skipCleanup keptMine=$keptMine")
@@ -413,6 +426,7 @@ class DictationOrchestrator @Inject constructor(
                 // A session left open by an error would keep reading the next recording.
                 session?.cancel()
                 serviceBridge.hideRewritePreview(preview)
+                isProcessing = false
             }
         }
     }
@@ -444,6 +458,8 @@ class DictationOrchestrator @Inject constructor(
         Log.i(TAG, "Releasing orchestrator resources")
         scope.cancel()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        // A pipeline cancelled before it began never reaches its finally.
+        isProcessing = false
         try {
             transcriptionEngine.release()
         } catch (e: Exception) {
@@ -461,7 +477,8 @@ class DictationOrchestrator @Inject constructor(
             serviceBridge.updatePhase(AppPhase.ERROR)
             feedbackManager.onError()
             delay(ERROR_DISPLAY_DURATION_MS)
-            serviceBridge.updatePhase(AppPhase.IDLE)
+            // A recording started while the error showed keeps its own phase.
+            if (serviceBridge.phase.value == AppPhase.ERROR) serviceBridge.updatePhase(AppPhase.IDLE)
         }
     }
 }

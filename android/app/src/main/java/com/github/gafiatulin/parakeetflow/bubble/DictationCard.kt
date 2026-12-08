@@ -1,0 +1,280 @@
+package com.github.gafiatulin.parakeetflow.bubble
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import com.github.gafiatulin.parakeetflow.core.model.BubbleColors
+import com.github.gafiatulin.parakeetflow.ui.theme.ParakeetFlowTheme
+
+private const val ENTER_MS = 240
+private const val EXIT_MS = 160
+private const val MORPH_MS = 320
+private const val FADE_MS = 160
+private const val WORD_FADE_MS = 200
+private const val NEWEST_ALPHA = 0.6f // the last word heard may still change
+private const val LIVE_LINES = 4
+private const val RESULT_LINES = 6
+private const val LINE_DP = 24 // line height of bodyLarge
+private const val PADDING_DP = 14
+private const val STATUS_DP = 60 // status row and the gap above it
+private val OnLight = Color(0xFF2B1D00)
+
+/** Text colour that stays readable on any card colour the user picks. */
+internal fun onColor(background: Color): Color =
+    if (background.luminance() > 0.4f) OnLight else Color.White
+
+enum class CardStage { LISTENING, TRANSCRIBING, REWRITING, DONE }
+
+/** What the card shows: one card carries a dictation from the first word to the result. */
+data class CardContent(val stage: CardStage, val words: String) {
+    companion object {
+        /**
+         * [heard] is null while recording and holds the live words once recording stopped;
+         * [raw] is the full transcript waiting for its rewrite, [result] the rewrite.
+         */
+        fun of(live: String, heard: String?, raw: String?, result: String?): CardContent = when {
+            heard == null -> CardContent(CardStage.LISTENING, live)
+            result != null -> CardContent(CardStage.DONE, result)
+            raw != null -> CardContent(CardStage.REWRITING, raw)
+            else -> CardContent(CardStage.TRANSCRIBING, heard)
+        }
+    }
+}
+
+/** The tallest the card gets in a stage, which is the size of its window. */
+internal fun cardHeightDp(stopped: Boolean, oneLine: Boolean, fontScale: Float): Float {
+    val lines = when {
+        stopped -> RESULT_LINES
+        oneLine -> 1
+        else -> LIVE_LINES
+    }
+    return lines * LINE_DP * fontScale + PADDING_DP * 2 + if (stopped) STATUS_DP else 0
+}
+
+/**
+ * Dark while listening, then the transcribing and words colours while the text is worked on.
+ * [onRight] and [growsUp] pick the side it appears from, the one the bubble is on.
+ */
+@Composable
+fun DictationCard(
+    visibility: MutableTransitionState<Boolean>,
+    content: CardContent,
+    colors: BubbleColors,
+    oneLine: Boolean,
+    onRight: Boolean,
+    growsUp: Boolean,
+    onUseMine: () -> Unit,
+    onClose: () -> Unit
+) {
+    ParakeetFlowTheme(darkTheme = true) {
+        val stage = content.stage
+        val background by animateColorAsState(
+            targetValue = when (stage) {
+                CardStage.LISTENING -> MaterialTheme.colorScheme.surfaceContainerHighest
+                CardStage.TRANSCRIBING -> Color(colors.transcribing)
+                CardStage.REWRITING, CardStage.DONE -> Color(colors.words)
+            },
+            animationSpec = tween(MORPH_MS),
+            label = "background"
+        )
+        val foreground by animateColorAsState(
+            targetValue = when (stage) {
+                CardStage.LISTENING -> MaterialTheme.colorScheme.onSurface
+                CardStage.TRANSCRIBING -> onColor(Color(colors.transcribing))
+                CardStage.REWRITING, CardStage.DONE -> onColor(Color(colors.words))
+            },
+            animationSpec = tween(MORPH_MS),
+            label = "foreground"
+        )
+
+        val origin = TransformOrigin(if (onRight) 1f else 0f, if (growsUp) 1f else 0f)
+        AnimatedVisibility(
+            visibleState = visibility,
+            enter = fadeIn(tween(ENTER_MS)) +
+                scaleIn(tween(ENTER_MS, easing = FastOutSlowInEasing), 0.92f, origin),
+            exit = fadeOut(tween(EXIT_MS)) + scaleOut(tween(EXIT_MS), 0.92f, origin)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = background,
+                contentColor = foreground,
+                shadowElevation = 6.dp
+            ) {
+                Column(
+                    Modifier
+                        // The finished text is only there to be read, so a tap clears it.
+                        .clickable(enabled = stage == CardStage.DONE, onClick = onClose)
+                        .animateContentSize(tween(MORPH_MS))
+                        .padding(horizontal = 16.dp, vertical = PADDING_DP.dp)
+                ) {
+                    val maxLines = when {
+                        stage != CardStage.LISTENING -> RESULT_LINES
+                        oneLine -> 1
+                        else -> LIVE_LINES
+                    }
+                    if (content.words.isNotBlank()) {
+                        LatestWords(
+                            content.words,
+                            maxLines,
+                            unsure = stage == CardStage.LISTENING,
+                            color = foreground
+                        )
+                    } else if (stage == CardStage.LISTENING) {
+                        Text(
+                            "Listening...",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = stage == CardStage.TRANSCRIBING || stage == CardStage.REWRITING,
+                        enter = fadeIn(tween(MORPH_MS)) + expandVertically(tween(MORPH_MS)),
+                        exit = fadeOut(tween(FADE_MS)) + shrinkVertically(tween(MORPH_MS))
+                    ) {
+                        StatusRow(
+                            rewriting = stage != CardStage.TRANSCRIBING,
+                            foreground = foreground,
+                            background = background,
+                            onUseMine = onUseMine,
+                            modifier = Modifier.padding(top = if (content.words.isBlank()) 0.dp else 12.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusRow(
+    rewriting: Boolean,
+    foreground: Color,
+    background: Color,
+    onUseMine: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        // The button's height, so the row does not grow when it appears.
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            CircularProgressIndicator(Modifier.size(16.dp), color = foreground, strokeWidth = 2.dp)
+            AnimatedContent(
+                targetState = if (rewriting) "Rewriting..." else "Transcribing...",
+                transitionSpec = { fadeIn(tween(FADE_MS)) togetherWith fadeOut(tween(FADE_MS)) },
+                label = "status"
+            ) { Text(it, color = foreground, style = MaterialTheme.typography.bodyMedium) }
+        }
+        AnimatedVisibility(
+            visible = rewriting,
+            enter = fadeIn(tween(MORPH_MS)) + scaleIn(tween(MORPH_MS), initialScale = 0.92f)
+        ) {
+            Button(
+                onClick = onUseMine,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = foreground,
+                    contentColor = background
+                )
+            ) { Text("Use mine") }
+        }
+    }
+}
+
+/** The newest [maxLines] lines of [words]; only words that changed fade in. */
+@Composable
+private fun LatestWords(words: String, maxLines: Int, unsure: Boolean, color: Color) {
+    val tokens = remember(words) { words.trim().split(Regex("\\s+")) }
+    val previous = remember { arrayOf(emptyList<String>()) }
+    val unchanged = remember(words) {
+        tokens.zip(previous[0]).takeWhile { (now, before) -> now == before }.size
+            .also { previous[0] = tokens }
+    }
+    val fade = remember(words) { Animatable(0f) }
+    LaunchedEffect(words) { fade.animateTo(1f, tween(WORD_FADE_MS)) }
+
+    val text = buildAnnotatedString {
+        tokens.forEachIndexed { index, token ->
+            var alpha = if (index < unchanged) 1f else fade.value
+            if (unsure && index == tokens.lastIndex) alpha *= NEWEST_ALPHA
+            if (index > 0) append(' ')
+            withStyle(SpanStyle(color = color.copy(alpha = color.alpha * alpha))) { append(token) }
+        }
+    }
+
+    if (maxLines == 1) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.StartEllipsis
+        )
+    } else {
+        val scroll = rememberScrollState()
+        LaunchedEffect(Unit) {
+            snapshotFlow { scroll.maxValue }.collect { scroll.animateScrollTo(it) }
+        }
+        // Whole lines only, so the oldest one is never half cut off.
+        val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = lineHeight * maxLines)
+                .verticalScroll(scroll, enabled = false)
+        ) {
+            Text(text, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}

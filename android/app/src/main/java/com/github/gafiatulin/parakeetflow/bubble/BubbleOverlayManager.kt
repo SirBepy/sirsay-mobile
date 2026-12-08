@@ -8,7 +8,6 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
 import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
@@ -18,10 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ComposeView
@@ -39,8 +36,8 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
 import com.github.gafiatulin.parakeetflow.core.model.BubbleColors
 import com.github.gafiatulin.parakeetflow.core.model.BubblePosition
+import com.github.gafiatulin.parakeetflow.orchestrator.RewritePreview
 import javax.inject.Inject
-import kotlinx.coroutines.flow.StateFlow
 import javax.inject.Singleton
 import kotlin.math.hypot
 
@@ -53,12 +50,10 @@ class BubbleOverlayManager @Inject constructor() {
         private const val DISMISS_DISTANCE_DP = 80  // closeable area radius (library default ~67dp)
         private const val CLOSE_BOTTOM_PADDING_DP = 80  // close icon bottom padding
         private const val EDGE_MARGIN_PX = 16
-        private const val CARD_CHROME_DP = 96  // paddings, status row and the gap above it
         private const val CARD_SHADOW_DP = 12
-        private const val BUBBLE_RETURN_MS = 50L  // lets the bubble draw before the card goes
-        private const val CARD_TEXT_LINES_DP = 144  // six lines of bodyLarge
+        private const val RESULT_LINGER_MS = 1800L
         private const val BOTTOM_SAFE_MARGIN_DP = 64  // keep bubble above gesture nav area
-        private const val LIVE_GAP_DP = 12  // clears the pulsing bubble
+        private const val CARD_GAP_DP = 12  // clears the pulsing bubble
     }
 
     private var windowManager: WindowManager? = null
@@ -74,29 +69,24 @@ class BubbleOverlayManager @Inject constructor() {
     private var dismissView: ComposeView? = null
     private var dismissLifecycleOwner: BubbleLifecycleOwner? = null
 
-    // Card shown from the end of recording until the text is inserted
-    private var card: CardWindow? = null
-    private var leavingCard: CardWindow? = null
-
-    private class CardWindow(val view: ComposeView, val owner: BubbleLifecycleOwner) {
-        val visibility = MutableTransitionState(false).apply { targetState = true }
-    }
-
-    // Live words shown while recording
-    private class LiveWindow(
+    // The dictation card: live words while recording, then the text being worked on
+    private class CardWindow(
         val view: ComposeView,
         val owner: BubbleLifecycleOwner,
         val params: WindowManager.LayoutParams,
-        val panelHeight: Int
+        var height: Int,
+        val tallest: Int
     ) {
         val visibility = MutableTransitionState(false).apply { targetState = true }
         val growsUp = mutableStateOf(true)
     }
 
-    private var live: LiveWindow? = null
+    private var card: CardWindow? = null
     private val liveWords = mutableStateOf("")
     private var hasLiveWords = false
     private var liveOneLine = false
+    private val cardPreview = mutableStateOf<RewritePreview?>(null)
+    private var holdingPreview = false
 
     // State
     val phase = mutableStateOf(AppPhase.IDLE)
@@ -241,7 +231,7 @@ class BubbleOverlayManager @Inject constructor() {
         wm.addView(view, params)
         Log.d(TAG, "Bubble shown at ($currentX, $currentY)")
         // The bubble can be re-created in the middle of a recording.
-        syncLivePanel()
+        syncCard()
     }
 
     // -- Drag handling --
@@ -372,68 +362,118 @@ class BubbleOverlayManager @Inject constructor() {
         try {
             wm.updateViewLayout(view, params)
         } catch (_: Exception) {}
-        positionLivePanel()
+        positionCard()
     }
 
-    // -- Live words --
+    // -- Dictation card --
 
     /** [words] is null when nothing may be shown, and empty before the first word. */
     fun setLiveWords(words: String?) {
         hasLiveWords = words != null
-        // Kept on null, so a leaving panel does not blank out first.
+        // Kept on null, so a leaving card does not blank out first.
         if (words != null) liveWords.value = words
-        syncLivePanel()
+        syncCard()
     }
 
-    private fun syncLivePanel() {
-        val recording = phase.value == AppPhase.RECORDING || phase.value == AppPhase.PAUSED
-        val context = bubbleView?.context
-        if (recording && hasLiveWords && context != null) {
-            showLivePanel(context)
+    /** The card the words were heard in carries on; the bubble stays a bubble. */
+    fun showRewriteCard(preview: RewritePreview) {
+        cardPreview.value = preview
+        holdingPreview = true
+        syncCard()
+    }
+
+    /** A finished rewrite stays readable for a moment; anything else leaves at once. */
+    fun hideRewriteCard() {
+        val preview = cardPreview.value ?: return
+        val view = card?.view
+        if (preview.result.value == null || view == null) {
+            closePreview(preview)
         } else {
-            live?.visibility?.targetState = false
+            view.postDelayed({ closePreview(preview) }, RESULT_LINGER_MS)
         }
     }
 
-    private fun showLivePanel(context: Context) {
-        live?.let {
+    private fun closePreview(preview: RewritePreview) {
+        if (cardPreview.value !== preview) return
+        holdingPreview = false
+        syncCard()
+    }
+
+    private fun syncCard() {
+        val recording = phase.value == AppPhase.RECORDING || phase.value == AppPhase.PAUSED
+        val context = bubbleView?.context ?: return
+        if (recording && hasLiveWords) {
+            cardPreview.value = null
+            showCard(context, stopped = false)
+        } else if (!recording && holdingPreview) {
+            showCard(context, stopped = true)
+        } else {
+            // The content is left as it is, so the leaving card does not change on the way out.
+            card?.visibility?.targetState = false
+        }
+    }
+
+    private fun showCard(context: Context, stopped: Boolean) {
+        val fontScale = context.resources.configuration.fontScale
+        val height = (cardHeightDp(stopped, liveOneLine, fontScale) * density).toInt()
+        val tallest = (cardHeightDp(true, liveOneLine, fontScale) * density).toInt()
+        card?.let {
             it.visibility.targetState = true
+            if (it.height != height) {
+                it.height = height
+                positionCard()
+            }
             return
         }
         val wm = windowManager ?: return
 
         finishSnap()
         val shadow = (CARD_SHADOW_DP * density).toInt()
-        val fontScale = context.resources.configuration.fontScale
-        val panelHeight = (liveWordsHeightDp(liveOneLine, fontScale) * density).toInt()
         val circleLeft = currentX + (BUBBLE_PADDING_DP * density).toInt()
         val circleSize = (bubbleSizeDp * density).toInt()
         val edge = (if (onRightEdge.value) screenWidth - circleLeft - circleSize else circleLeft)
             .coerceAtLeast(EDGE_MARGIN_PX)
-        val params = createOverlayParams(screenWidth - edge * 2 + shadow * 2, panelHeight + shadow * 2)
+        val params = createOverlayParams(screenWidth - edge * 2 + shadow * 2, height + shadow * 2)
             .apply {
                 gravity = Gravity.TOP or Gravity.LEFT
                 x = edge - shadow
+                disableMoveAnimation()
             }
 
         val owner = BubbleLifecycleOwner()
         val view = ComposeView(context)
-        val window = LiveWindow(view, owner, params, panelHeight)
+        val window = CardWindow(view, owner, params, height, tallest)
         val oneLine = liveOneLine
+        val colors = bubbleColors
         view.apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
+                val preview = cardPreview.value
+                val raw = preview?.words?.collectAsState()?.value
+                val result = preview?.result?.collectAsState()?.value
                 Box(
                     Modifier.fillMaxSize().padding(CARD_SHADOW_DP.dp),
                     contentAlignment = if (window.growsUp.value) Alignment.BottomCenter else Alignment.TopCenter
                 ) {
-                    LiveWordsPanel(window.visibility, liveWords.value, oneLine, window.growsUp.value, onRightEdge.value)
+                    DictationCard(
+                        visibility = window.visibility,
+                        content = CardContent.of(liveWords.value, preview?.heard, raw, result),
+                        colors = colors,
+                        oneLine = oneLine,
+                        onRight = onRightEdge.value,
+                        growsUp = window.growsUp.value,
+                        onUseMine = { preview?.useMine?.complete(Unit) },
+                        onClose = { preview?.let(::closePreview) }
+                    )
                 }
                 // The window stays until the exit animation has finished.
                 val gone = window.visibility.isIdle && !window.visibility.currentState &&
                     !window.visibility.targetState
-                LaunchedEffect(gone) { if (gone) removeLivePanel(window) }
+                // Checked again: the card can be asked back before this effect runs.
+                LaunchedEffect(gone) {
+                    if (gone && !window.visibility.targetState) removeCard(window)
+                }
             }
         }
 
@@ -441,37 +481,40 @@ class BubbleOverlayManager @Inject constructor() {
         owner.handleLifecycleEvent(Lifecycle.Event.ON_START)
         owner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
-        live = window
-        placeLivePanel(window)
+        card = window
+        placeCard(window)
         wm.addView(view, params)
     }
 
-    private fun placeLivePanel(window: LiveWindow) {
+    private fun placeCard(window: CardWindow) {
         val circleTop = currentY + (BUBBLE_PADDING_DP * density).toInt()
         val below = if (controlsBeside) 0 else (BUBBLE_CONTROLS_BELOW_HEIGHT_DP * density).toInt() +
             (BUBBLE_PADDING_DP * density).toInt()
-        val placement = LivePanelPlacement.around(
+        val placement = CardPlacement.around(
             circleTop = circleTop,
             circleBottom = circleTop + (bubbleSizeDp * density).toInt() + below,
-            panelHeight = window.panelHeight,
-            gap = (LIVE_GAP_DP * density).toInt(),
+            height = window.height,
+            tallest = window.tallest,
+            gap = (CARD_GAP_DP * density).toInt(),
             minTop = EDGE_MARGIN_PX
         )
+        val shadow = (CARD_SHADOW_DP * density).toInt()
         window.growsUp.value = placement.growsUp
-        window.params.y = placement.top - (CARD_SHADOW_DP * density).toInt()
+        window.params.y = placement.top - shadow
+        window.params.height = window.height + shadow * 2
     }
 
-    private fun positionLivePanel() {
-        val window = live ?: return
-        placeLivePanel(window)
+    private fun positionCard() {
+        val window = card ?: return
+        placeCard(window)
         try {
             windowManager?.updateViewLayout(window.view, window.params)
         } catch (_: Exception) {}
     }
 
-    private fun removeLivePanel(window: LiveWindow) {
-        if (live !== window) return
-        live = null
+    private fun removeCard(window: CardWindow) {
+        if (card !== window) return
+        card = null
         window.owner.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         window.owner.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         window.owner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
@@ -524,107 +567,6 @@ class BubbleOverlayManager @Inject constructor() {
         dismissView = null
     }
 
-    // -- Rewrite card --
-
-    /** The bubble turns into the card; it comes back when the card has shrunk away. */
-    fun showRewriteCard(context: Context, words: StateFlow<String?>, onUseMine: () -> Unit) {
-        removeCards()
-        val wm = windowManager ?: return
-        if (bubbleView == null) return
-
-        val owner = BubbleLifecycleOwner()
-
-        finishSnap()
-        val padding = (BUBBLE_PADDING_DP * density).toInt()
-        val shadow = (CARD_SHADOW_DP * density).toInt()
-        // Fixed at the tallest card: a window that resizes while the card grows lags and clips it.
-        val textLinesDp = CARD_TEXT_LINES_DP * context.resources.configuration.fontScale
-        val placement = CardPlacement.around(
-            circleLeft = currentX + padding,
-            circleTop = currentY + padding,
-            circleSize = (bubbleSizeDp * density).toInt(),
-            screenWidth = screenWidth,
-            cardHeight = ((CARD_CHROME_DP + textLinesDp) * density).toInt(),
-            margin = shadow,
-            minEdge = EDGE_MARGIN_PX
-        )
-        val params = createOverlayParams(placement.width, placement.height).apply {
-            gravity = Gravity.TOP or Gravity.LEFT
-            x = placement.x
-            y = placement.y
-        }
-        val corner = when {
-            placement.growsUp && placement.onRight -> Alignment.BottomEnd
-            placement.growsUp -> Alignment.BottomStart
-            placement.onRight -> Alignment.TopEnd
-            else -> Alignment.TopStart
-        }
-        val sizeDp = bubbleSizeDp
-        val colors = bubbleColors
-
-        val view = ComposeView(context)
-        val window = CardWindow(view, owner)
-        view.apply {
-            setViewTreeLifecycleOwner(owner)
-            setViewTreeSavedStateRegistryOwner(owner)
-            setContent {
-                val text by words.collectAsState()
-                Box(
-                    Modifier.fillMaxSize().padding(CARD_SHADOW_DP.dp),
-                    contentAlignment = corner
-                ) {
-                    RewriteCard(
-                        window.visibility, text, sizeDp, colors,
-                        placement.onRight, placement.growsUp, onUseMine
-                    )
-                }
-                // Hidden only once the card is drawn over it, so nothing blinks.
-                LaunchedEffect(Unit) {
-                    withFrameNanos {}
-                    withFrameNanos {}
-                    if (card === window) bubbleView?.visibility = View.INVISIBLE
-                }
-                // The window stays until the exit animation has finished.
-                val gone = window.visibility.isIdle && !window.visibility.currentState &&
-                    !window.visibility.targetState
-                LaunchedEffect(gone) {
-                    if (gone) {
-                        bubbleView?.visibility = View.VISIBLE
-                        view.postDelayed({ removeCard(window) }, BUBBLE_RETURN_MS)
-                    }
-                }
-            }
-        }
-
-        owner.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-        owner.handleLifecycleEvent(Lifecycle.Event.ON_START)
-        owner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-
-        card = window
-        wm.addView(view, params)
-    }
-
-    fun hideRewriteCard() {
-        val window = card ?: return
-        card = null
-        leavingCard = window
-        window.visibility.targetState = false
-    }
-
-    private fun removeCards() {
-        card?.let(::removeCard)
-        leavingCard?.let(::removeCard)
-    }
-
-    private fun removeCard(window: CardWindow) {
-        if (card === window) card = null else if (leavingCard === window) leavingCard = null else return
-        window.owner.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        window.owner.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-        window.owner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
-        try { windowManager?.removeView(window.view) } catch (_: Exception) {}
-        if (card == null) bubbleView?.visibility = View.VISIBLE
-    }
-
     // -- Haptics --
 
     private fun performHapticTick() {
@@ -649,10 +591,12 @@ class BubbleOverlayManager @Inject constructor() {
     // -- Public API --
 
     fun updatePhase(newPhase: AppPhase) {
+        // A new recording drops the previous result, even one that shows no live words.
+        if (newPhase == AppPhase.RECORDING && phase.value != AppPhase.PAUSED) holdingPreview = false
         phase.value = newPhase
         // Re-apply the window offset now that controls may have appeared or vanished.
         updateBubblePosition()
-        syncLivePanel()
+        syncCard()
     }
 
     val isShowing: Boolean
@@ -662,8 +606,7 @@ class BubbleOverlayManager @Inject constructor() {
         snapAnim?.cancel()
         snapAnim = null
         hideDismissZone()
-        removeCards()
-        live?.let(::removeLivePanel)
+        card?.let(::removeCard)
 
         lifecycleOwner?.let {
             it.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
@@ -680,6 +623,22 @@ class BubbleOverlayManager @Inject constructor() {
         bubbleView = null
         layoutParams = null
         Log.d(TAG, "Bubble dismissed")
+    }
+
+    /**
+     * The card window grows upwards when recording stops, which moves it. Android would
+     * animate that move with the new content already drawn, so the card would dip first.
+     */
+    private fun WindowManager.LayoutParams.disableMoveAnimation() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            setCanPlayMoveAnimation(false)
+        } else {
+            // PRIVATE_FLAG_NO_MOVE_ANIMATION, which has no public form before Android 14.
+            runCatching {
+                val field = WindowManager.LayoutParams::class.java.getField("privateFlags")
+                field.setInt(this, field.getInt(this) or 0x40)
+            }.onFailure { Log.w(TAG, "Cannot turn off the move animation", it) }
+        }
     }
 
     private fun createOverlayParams(width: Int, height: Int) = WindowManager.LayoutParams(

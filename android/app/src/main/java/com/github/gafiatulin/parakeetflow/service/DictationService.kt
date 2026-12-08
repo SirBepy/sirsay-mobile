@@ -211,9 +211,7 @@ class DictationService : Service() {
                 if (preview == null) {
                     bubbleOverlayManager.hideRewriteCard()
                 } else {
-                    bubbleOverlayManager.showRewriteCard(this@DictationService, preview.words) {
-                        preview.useMine.complete(Unit)
-                    }
+                    bubbleOverlayManager.showRewriteCard(preview)
                 }
             }
         }
