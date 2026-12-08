@@ -51,6 +51,13 @@ class HistoryRepository internal constructor(private val file: File) {
         if (loaded) save(updated)
     }
 
+    suspend fun delete(id: String) = locked {
+        if (!loaded) read()
+        val updated = _records.value.filterNot { it.id == id }
+        _records.value = updated
+        if (loaded) save(updated)
+    }
+
     suspend fun clear() = locked {
         _records.value = emptyList()
         file.delete()

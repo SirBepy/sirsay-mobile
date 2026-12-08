@@ -19,6 +19,10 @@ class HistoryViewModel @Inject constructor(
         viewModelScope.launch { historyRepository.load() }
     }
 
+    fun delete(id: String) {
+        viewModelScope.launch { historyRepository.delete(id) }
+    }
+
     fun clearHistory() {
         viewModelScope.launch { historyRepository.clear() }
     }

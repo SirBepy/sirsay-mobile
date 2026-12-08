@@ -11,15 +11,21 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
@@ -31,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -65,6 +72,7 @@ fun HistoryScreen(
     val running by appViewModel.serviceRunning.collectAsState()
     val dateFormat = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
     var confirmClear by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<TranscriptionRecord?>(null) }
 
     // Re-check permissions on resume (returning from system settings)
     var refreshKey by remember { mutableIntStateOf(0) }
@@ -159,7 +167,12 @@ fun HistoryScreen(
                 }
             }
             items(records, key = { it.id }) { record ->
-                RecordCard(record, dateFormat.format(Date(record.timestampMillis)), Modifier.animateItem())
+                RecordCard(
+                    record,
+                    dateFormat.format(Date(record.timestampMillis)),
+                    onDelete = { deleting = record },
+                    modifier = Modifier.animateItem()
+                )
             }
         }
     }
@@ -177,6 +190,23 @@ fun HistoryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmClear = false }) { Text("Keep") }
+            }
+        )
+    }
+
+    deleting?.let { record ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete this dictation?") },
+            text = { Text(record.cleanedText, maxLines = 3, overflow = TextOverflow.Ellipsis) },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = null
+                    viewModel.delete(record.id)
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleting = null }) { Text("Keep") }
             }
         )
     }
@@ -230,9 +260,14 @@ private fun TodayCard(stats: TodayStats) {
     }
 }
 
-/** Shows the inserted text; a tap opens the raw and filtered stages and the timings. */
+/** Shows the inserted text; a tap opens the raw and filtered stages, the timings and delete. */
 @Composable
-private fun RecordCard(record: TranscriptionRecord, time: String, modifier: Modifier = Modifier) {
+private fun RecordCard(
+    record: TranscriptionRecord,
+    time: String,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     var expanded by rememberSaveable(record.id) { mutableStateOf(false) }
     Card(
@@ -272,6 +307,15 @@ private fun RecordCard(record: TranscriptionRecord, time: String, modifier: Modi
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.9f),
+                    exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.9f)
+                ) {
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Default.Delete, "Delete", modifier = Modifier.size(18.dp))
+                    }
+                }
                 IconButton(onClick = { copy(context, record.cleanedText) }) {
                     Icon(Icons.Default.ContentCopy, "Copy", modifier = Modifier.size(18.dp))
                 }
@@ -291,7 +335,7 @@ private fun copy(context: Context, text: String) {
 
 private fun performanceSummary(record: TranscriptionRecord): String {
     val parts = mutableListOf("${record.asrMillis} ms ASR")
-    if (record.llmMillis > 0) parts += "${record.llmMillis} ms LLM"
+    if (record.llmMillis > 0) parts += "${record.llmMillis} ms cleanup"
     parts += "${record.totalMillis} ms total"
     if (record.asrMillis > 0) {
         val rtf = record.durationMillis.toDouble() / record.asrMillis.toDouble()

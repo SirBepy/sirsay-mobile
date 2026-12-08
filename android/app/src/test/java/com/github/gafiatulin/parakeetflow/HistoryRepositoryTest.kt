@@ -44,6 +44,13 @@ class HistoryRepositoryTest {
     }
 
     @Test
+    fun deletingOneKeepsTheOthers() = runBlocking {
+        repeat(3) { HistoryRepository(file).add(record(it)) }
+        HistoryRepository(file).delete("1")
+        assertEquals(listOf("2", "0"), reread().map { it.id })
+    }
+
+    @Test
     fun corruptFileIsKeptAside() = runBlocking {
         file.writeText("[{\"id\":")
         HistoryRepository(file).add(record(1))
