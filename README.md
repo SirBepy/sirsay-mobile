@@ -39,7 +39,7 @@
 
 1. Focus a text box in any app. A bubble appears.
 2. Tap it (or hold it) and talk.
-3. Your words show in a card while the cleanup model rewrites them. Tap **Use mine** to skip the rewrite.
+3. Your words show in a card as you talk, and stay there while the cleanup model rewrites them. Tap **Use mine** to skip the rewrite.
 4. The text is typed into the box.
 
 ```mermaid
@@ -57,7 +57,7 @@ Audio and text are processed on the phone. The app goes online to download its m
 
 <table>
   <tr>
-    <td width="33%" valign="top">💬 <b>Dictation card</b><br>The bubble grows into a card with your raw words and a <b>Use mine</b> button while the rewrite runs.</td>
+    <td width="33%" valign="top">💬 <b>Live words card</b><br>Your words appear while you talk, then the same card turns into the result, with <b>Use mine</b> and, if it is slow, <b>Cancel</b>.</td>
     <td width="33%" valign="top">🧠 <b>Gemma 4 cleanup</b><br>Handles self-corrections and spoken lists. If the reply looks like an answer, or takes over 30 s, your own words are used.</td>
     <td width="33%" valign="top">📖 <b>Words tab</b><br>"When it hears X, write Y" rules for names and terms.</td>
   </tr>
@@ -70,6 +70,16 @@ Audio and text are processed on the phone. The app goes online to download its m
     <td valign="top">⌨️ <b>No clipboard typing</b><br>On Android 13+ text goes in through the input connection. Password text is never copied.</td>
     <td valign="top">🎨 <b>New look</b><br>Words, History and Settings tabs, a colour for each dictation moment, a new name and icon.</td>
     <td valign="top">🔒 <b>Privacy hardening</b><br>App backup is off and the text around your cursor is no longer read into the prompt.</td>
+  </tr>
+  <tr>
+    <td valign="top">🔤 <b>Spelled corrections</b><br>Spell a word out after it was misheard and the spelling replaces it.</td>
+    <td valign="top">🔁 <b>Ready after a restart</b><br>Listening starts with the phone once it is unlocked, with a switch on the Models page.</td>
+    <td valign="top">🛟 <b>No lost text</b><br>Text that cannot be typed stays copied, a field's content is never replaced, and the card says why.</td>
+  </tr>
+  <tr>
+    <td valign="top">➖ <b>No em dashes</b><br>They become commas or hyphens unless you allow them.</td>
+    <td valign="top">🔕 <b>Quiet by default</b><br>Sound and vibration are off until you turn them on.</td>
+    <td valign="top">🗑️ <b>Safer deleting</b><br>Delete one dictation from History; deleting a model asks first.</td>
   </tr>
 </table>
 
