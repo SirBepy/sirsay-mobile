@@ -23,7 +23,7 @@ enum class InsertResult { INSERTED, COPIED, FAILED }
 
 /**
  * What to try once the input connection is unavailable. Password text never touches the clipboard,
- * and it is only set into an empty field, whose content is hidden behind dots.
+ * and it is only set into an empty field: a filled one shows dots, so its content cannot be kept.
  */
 internal fun insertFallbacks(
     sensitive: Boolean,
