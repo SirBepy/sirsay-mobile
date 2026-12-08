@@ -7,6 +7,7 @@ import com.github.gafiatulin.parakeetflow.audio.AudioCaptureManager
 import com.github.gafiatulin.parakeetflow.audio.SileroVadSegmenter
 import com.github.gafiatulin.parakeetflow.audio.SpeechActivityDetector
 import com.github.gafiatulin.parakeetflow.context.ContextReader
+import com.github.gafiatulin.parakeetflow.core.model.AppContext
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
 import com.github.gafiatulin.parakeetflow.core.model.TranscriptionRecord
 import com.github.gafiatulin.parakeetflow.core.util.CustomWords
@@ -102,6 +103,32 @@ class DictationOrchestrator @Inject constructor(
     /** Dictates pre-recorded audio, played at microphone speed (self-test). */
     fun processTestAudio(samples: FloatArray) {
         scope.launch { startRecording(testAudio = samples) }
+    }
+
+    /**
+     * Self-test: cleans each line as if it had just been transcribed. No audio, so the phone
+     * stays quiet. [systemPrompt] tries a prompt without a new build.
+     */
+    fun processTestText(lines: List<String>, systemPrompt: String?, output: java.io.File) {
+        scope.launch {
+            initializeLlm()
+            val settings = preferencesDataStore.settings.first()
+            output.writeText("llmReady=${postProcessor.isReady}\n")
+            lines.forEachIndexed { index, line ->
+                val raw = CustomWords.apply(line, settings.customWords)
+                val filtered = if (settings.fillerFilterEnabled) FillerWordFilter.filter(raw) else raw
+                val start = System.currentTimeMillis()
+                val cleaned = postProcessor.cleanup(
+                    SpelledCorrection.apply(filtered),
+                    AppContext(),
+                    settings.allowEmDashes,
+                    systemPrompt
+                )
+                val millis = System.currentTimeMillis() - start
+                output.appendText("#${index + 1} ${millis}ms ${cleaned.replace("\n", "\\n")}\n")
+            }
+            output.appendText("done\n")
+        }
     }
 
     /**

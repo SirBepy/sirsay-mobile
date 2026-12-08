@@ -11,7 +11,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.inject.Inject
 
-/** `adb shell am broadcast` entry point: feeds selftest.wav (16 kHz mono PCM16) through dictation. */
+/**
+ * `adb shell am broadcast` entry point: feeds selftest.wav (16 kHz mono PCM16) through dictation.
+ * With `--ez text true` it cleans the lines of selftest.txt instead and writes selftest-out.txt,
+ * using selftest-prompt.txt as the system prompt when that file exists.
+ */
 @AndroidEntryPoint
 class SelfTestReceiver : BroadcastReceiver() {
 
@@ -19,6 +23,20 @@ class SelfTestReceiver : BroadcastReceiver() {
     @Inject lateinit var pipelineLog: PipelineLog
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getBooleanExtra("text", false)) {
+            val dir = context.getExternalFilesDir(null)
+            val input = File(dir, "selftest.txt")
+            if (!input.exists()) {
+                pipelineLog.add("selftest: no text at ${input.absolutePath}")
+                return
+            }
+            orchestrator.processTestText(
+                lines = input.readLines().filter { it.isNotBlank() },
+                systemPrompt = File(dir, "selftest-prompt.txt").takeIf { it.exists() }?.readText(),
+                output = File(dir, "selftest-out.txt")
+            )
+            return
+        }
         val wav = File(context.getExternalFilesDir(null), "selftest.wav")
         if (!wav.exists() || wav.length() <= 44) {
             pipelineLog.add("selftest: no wav at ${wav.absolutePath}")
