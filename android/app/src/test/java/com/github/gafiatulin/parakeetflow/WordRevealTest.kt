@@ -55,12 +55,24 @@ class WordRevealTest {
     }
 
     @Test
-    fun a_changed_word_and_what_follows_it_are_written_again() {
+    fun a_live_word_that_is_rewritten_stays_on_screen() {
         val reveal = WordReveal()
-        reveal.update(words("at 4 no 5"), now = 0)
-        reveal.update(words("at 4 now 5"), now = 9000)
+        reveal.update(words("at 4 no"), now = 0)
+        reveal.update(words("at 4 now"), now = 9000)
+        // Not hidden and written in again: "no" becoming "now" must not flicker.
+        assertEquals(1f, reveal.alpha(2, 9000), 0f)
+        reveal.update(words("at 4 now 5"), now = 9100)
+        assertEquals(0f, reveal.alpha(3, 9100), 0f)
+    }
+
+    @Test
+    fun text_that_is_not_live_fades_in_again_from_the_first_change() {
+        val reveal = WordReveal()
+        reveal.update(words("at 4 no 5"), now = 0, stagger = 0)
+        reveal.update(words("at 4 now 5"), now = 9000, stagger = 0)
         assertEquals(1f, reveal.alpha(1, 9000), 0f)
         assertEquals(0f, reveal.alpha(2, 9000), 0f)
+        assertEquals(0f, reveal.alpha(3, 9000), 0f)
     }
 
     @Test

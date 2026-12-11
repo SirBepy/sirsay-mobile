@@ -581,7 +581,8 @@ class BubbleOverlayManager @Inject constructor() {
                 circleLeft = circleLeft,
                 circleSize = circleSize,
                 onRight = onRightEdge.value,
-                controlsInset = if (controlsBeside) controlsInsetPx else 0,
+                // The controls are measured from the bubble's container, which reaches past the circle.
+                controlsInset = if (controlsBeside) controlsInsetPx + (BUBBLE_PADDING_DP * density).toInt() else 0,
                 gap = gap,
                 screenWidth = screenWidth,
                 edge = EDGE_MARGIN_PX,

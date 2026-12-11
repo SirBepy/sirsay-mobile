@@ -27,8 +27,11 @@ internal class WordReveal {
         stagger: Long = STAGGER_MS
     ) {
         val unchanged = tokens.zip(newTokens).takeWhile { (before, after) -> before == after }.size
-        val kept = starts.take(unchanged)
-        val fresh = newTokens.size - unchanged
+        // Live text is rewritten in place ("no" becomes "now"): a word that is already on screen
+        // is not hidden and written in again. Text that is not live fades what changed.
+        val keep = if (stagger > 0) minOf(tokens.size, newTokens.size) else unchanged
+        val kept = starts.take(keep)
+        val fresh = newTokens.size - keep
 
         val added = if (!animate) {
             List(fresh) { now - FADE_MS }
