@@ -27,7 +27,7 @@ data class UserSettings(
     // instead of below it.
     val bubbleControlsBeside: Boolean = true,
     // The words shown while recording: one line, or a card of up to four.
-    val liveWordsOneLine: Boolean = false,
+    val liveWordsOneLine: Boolean = true,
     // Transcript export
     val mdExportEnabled: Boolean = false,
     val exportFolderUri: String = "",

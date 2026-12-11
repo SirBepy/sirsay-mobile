@@ -85,7 +85,8 @@ class PreferencesDataStore @Inject constructor(
             wordsColor = prefs[Keys.WORDS_COLOR] ?: DEFAULT_BUBBLE_COLOR,
             customWords = CustomWords.decode(prefs[Keys.CUSTOM_WORDS].orEmpty()),
             bubbleControlsBeside = prefs[Keys.BUBBLE_CONTROLS_BESIDE] ?: true,
-            liveWordsOneLine = prefs[Keys.LIVE_WORDS_ONE_LINE] ?: false,
+            // One default, shared with UserSettings, so a user who never chose gets the same as a fresh object.
+            liveWordsOneLine = prefs[Keys.LIVE_WORDS_ONE_LINE] ?: UserSettings().liveWordsOneLine,
             mdExportEnabled = prefs[Keys.MD_EXPORT_ENABLED] ?: false,
             exportFolderUri = prefs[Keys.EXPORT_FOLDER_URI] ?: "",
             mdContentMode = prefs[Keys.MD_CONTENT_MODE]

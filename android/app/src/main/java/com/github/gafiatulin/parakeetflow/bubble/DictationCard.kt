@@ -1,10 +1,11 @@
 package com.github.gafiatulin.parakeetflow.bubble
 
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
@@ -40,10 +41,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -63,7 +67,6 @@ private const val ENTER_MS = 240
 private const val EXIT_MS = 160
 private const val MORPH_MS = 320
 private const val FADE_MS = 160
-private const val WORD_FADE_MS = 200
 private const val NEWEST_ALPHA = 0.6f // the last word heard may still change
 private const val LIVE_LINES = 4
 private const val RESULT_LINES = 6
@@ -132,7 +135,9 @@ fun DictationCard(
     growsUp: Boolean,
     onUseMine: () -> Unit,
     onClose: () -> Unit,
-    onCancel: () -> Unit = {}
+    onCancel: () -> Unit = {},
+    // In the bubble's row, so it grows out of the bubble sideways, not up or down.
+    inline: Boolean = false
 ) {
     ParakeetFlowTheme(darkTheme = true) {
         val stage = content.stage
@@ -165,7 +170,10 @@ fun DictationCard(
             label = "foreground"
         )
 
-        val origin = TransformOrigin(if (onRight) 1f else 0f, if (growsUp) 1f else 0f)
+        val origin = TransformOrigin(
+            if (onRight) 1f else 0f,
+            if (inline) 0.5f else if (growsUp) 1f else 0f
+        )
         AnimatedVisibility(
             visibleState = visibility,
             enter = fadeIn(tween(ENTER_MS)) +
@@ -304,21 +312,30 @@ private fun StatusRow(
     }
 }
 
-/** The newest [maxLines] lines of [words]; only words that changed fade in. */
+/** The newest [maxLines] lines of [words]; new words are written in one after the other. */
 @Composable
 private fun LatestWords(words: String, maxLines: Int, unsure: Boolean, color: Color) {
     val tokens = remember(words) { words.trim().split(Regex("\\s+")) }
-    val previous = remember { arrayOf(emptyList<String>()) }
-    val unchanged = remember(words) {
-        tokens.zip(previous[0]).takeWhile { (now, before) -> now == before }.size
-            .also { previous[0] = tokens }
+    val reveal = remember { WordReveal() }
+    val resolver = LocalContext.current.contentResolver
+    remember(words) {
+        // Animations off in the system settings: show the words at once.
+        val animate = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        reveal.update(tokens, SystemClock.uptimeMillis(), animate)
     }
-    val fade = remember(words) { Animatable(0f) }
-    LaunchedEffect(words) { fade.animateTo(1f, tween(WORD_FADE_MS)) }
+    // Only ticks while words are being written in; nothing runs once the line is settled.
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(words) {
+        while (!reveal.isDone(SystemClock.uptimeMillis())) {
+            withFrameMillis { }
+            tick++
+        }
+    }
 
+    val now = SystemClock.uptimeMillis().also { tick }
     val text = buildAnnotatedString {
         tokens.forEachIndexed { index, token ->
-            var alpha = if (index < unchanged) 1f else fade.value
+            var alpha = reveal.alpha(index, now)
             if (unsure && index == tokens.lastIndex) alpha *= NEWEST_ALPHA
             if (index > 0) append(' ')
             withStyle(SpanStyle(color = color.copy(alpha = color.alpha * alpha))) { append(token) }

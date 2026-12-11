@@ -160,7 +160,7 @@ fun LookScreen(onBack: () -> Unit, settingsViewModel: SettingsViewModel) {
 
                 SwitchItem(
                     title = "Live words on one line",
-                    description = "While recording, show only the latest line instead of up to four",
+                    description = "While recording, show the live words in one line beside the bubble instead of up to four lines above it",
                     checked = settings.liveWordsOneLine,
                     onCheckedChange = {
                         settingsViewModel.setLiveWordsOneLine(it)

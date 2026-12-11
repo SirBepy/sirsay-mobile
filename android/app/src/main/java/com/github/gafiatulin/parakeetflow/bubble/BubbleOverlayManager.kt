@@ -58,6 +58,7 @@ class BubbleOverlayManager @Inject constructor() {
         private const val BOTTOM_SAFE_MARGIN_DP = 64  // keep bubble above gesture nav area
         private const val CARD_GAP_DP = 12  // clears the pulsing bubble
         private const val BUBBLE_FADE_MS = 160L
+        private const val INLINE_MIN_WIDTH_DP = 96  // the live words card beside a large bubble
     }
 
     private var windowManager: WindowManager? = null
@@ -83,12 +84,14 @@ class BubbleOverlayManager @Inject constructor() {
     ) {
         val visibility = MutableTransitionState(false).apply { targetState = true }
         val growsUp = mutableStateOf(true)
+        // In the bubble's row while the words are heard; above or below it once they are worked on.
+        val inline = mutableStateOf(false)
     }
 
     private var card: CardWindow? = null
     private val liveWords = mutableStateOf("")
     private var hasLiveWords = false
-    private var liveOneLine = false
+    private var liveOneLine = true
     private val cardPreview = mutableStateOf<RewritePreview?>(null)
     private var holdingPreview = false
     private var previewEnded = false
@@ -472,8 +475,13 @@ class BubbleOverlayManager @Inject constructor() {
         }
         val height = (heightDp * density).toInt()
         val tallest = (cardHeightDp(true, liveOneLine, fontScale) * density).toInt()
+        val inline = liveOneLine && !stopped
         card?.let {
             it.visibility.targetState = true
+            if (it.inline.value != inline) {
+                it.inline.value = inline
+                positionCard()
+            }
             if (isNotice && height < it.height) {
                 // Shrinking now would clip the card still morphing; never shrinking would leave
                 // an invisible strip that swallows the tap meant to paste.
@@ -490,20 +498,17 @@ class BubbleOverlayManager @Inject constructor() {
 
         finishSnap()
         val shadow = (CARD_SHADOW_DP * density).toInt()
-        val circleLeft = currentX + (BUBBLE_PADDING_DP * density).toInt()
-        val circleSize = (bubbleSizeDp * density).toInt()
-        val edge = (if (onRightEdge.value) screenWidth - circleLeft - circleSize else circleLeft)
-            .coerceAtLeast(EDGE_MARGIN_PX)
-        val params = createOverlayParams(screenWidth - edge * 2 + shadow * 2, height + shadow * 2)
+        // The width is set by placeCard.
+        val params = createOverlayParams(0, height + shadow * 2)
             .apply {
                 gravity = Gravity.TOP or Gravity.LEFT
-                x = edge - shadow
                 disableMoveAnimation()
             }
 
         val owner = BubbleLifecycleOwner()
         val view = ComposeView(context)
         val window = CardWindow(view, owner, params, height, tallest)
+        window.inline.value = inline
         val oneLine = liveOneLine
         val colors = bubbleColors
         view.apply {
@@ -515,7 +520,11 @@ class BubbleOverlayManager @Inject constructor() {
                 val result = preview?.result?.collectAsState()?.value
                 Box(
                     Modifier.fillMaxSize().padding(CARD_SHADOW_DP.dp),
-                    contentAlignment = if (window.growsUp.value) Alignment.BottomCenter else Alignment.TopCenter
+                    contentAlignment = when {
+                        window.inline.value -> Alignment.Center
+                        window.growsUp.value -> Alignment.BottomCenter
+                        else -> Alignment.TopCenter
+                    }
                 ) {
                     DictationCard(
                         visibility = window.visibility,
@@ -524,6 +533,7 @@ class BubbleOverlayManager @Inject constructor() {
                         oneLine = oneLine,
                         onRight = onRightEdge.value,
                         growsUp = window.growsUp.value,
+                        inline = window.inline.value,
                         onUseMine = { preview?.useMine?.complete(Unit) },
                         onClose = {
                             if (notice.value != null) endNotice.run() else preview?.let(::closePreview)
@@ -558,19 +568,42 @@ class BubbleOverlayManager @Inject constructor() {
 
     private fun placeCard(window: CardWindow) {
         val circleTop = currentY + (BUBBLE_PADDING_DP * density).toInt()
+        val circleLeft = currentX + (BUBBLE_PADDING_DP * density).toInt()
+        val circleSize = (bubbleSizeDp * density).toInt()
+        val gap = (CARD_GAP_DP * density).toInt()
         val below = if (controlsBeside) 0 else (BUBBLE_CONTROLS_BELOW_HEIGHT_DP * density).toInt() +
             (BUBBLE_PADDING_DP * density).toInt()
-        val placement = CardPlacement.around(
-            circleTop = circleTop,
-            circleBottom = circleTop + (bubbleSizeDp * density).toInt() + below,
-            height = window.height,
-            tallest = window.tallest,
-            gap = (CARD_GAP_DP * density).toInt(),
-            minTop = EDGE_MARGIN_PX
-        )
+        val top: Int
+        val span: CardSpan
+        if (window.inline.value) {
+            top = CardPlacement.centredTop(circleTop, circleSize, window.height).coerceAtLeast(0)
+            span = CardPlacement.beside(
+                circleLeft = circleLeft,
+                circleSize = circleSize,
+                onRight = onRightEdge.value,
+                controlsInset = if (controlsBeside) controlsInsetPx else 0,
+                gap = gap,
+                screenWidth = screenWidth,
+                edge = EDGE_MARGIN_PX,
+                minWidth = (INLINE_MIN_WIDTH_DP * density).toInt()
+            )
+        } else {
+            val placement = CardPlacement.around(
+                circleTop = circleTop,
+                circleBottom = circleTop + circleSize + below,
+                height = window.height,
+                tallest = window.tallest,
+                gap = gap,
+                minTop = EDGE_MARGIN_PX
+            )
+            window.growsUp.value = placement.growsUp
+            top = placement.top
+            span = CardPlacement.fullSpan(circleLeft, circleSize, onRightEdge.value, screenWidth, EDGE_MARGIN_PX)
+        }
         val shadow = (CARD_SHADOW_DP * density).toInt()
-        window.growsUp.value = placement.growsUp
-        window.params.y = placement.top - shadow
+        window.params.x = span.left - shadow
+        window.params.width = span.width + shadow * 2
+        window.params.y = top - shadow
         window.params.height = window.height + shadow * 2
     }
 
