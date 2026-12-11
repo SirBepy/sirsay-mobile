@@ -72,6 +72,14 @@ class WordRevealTest {
     }
 
     @Test
+    fun text_that_is_not_heard_live_fades_in_together() {
+        val reveal = WordReveal()
+        reveal.update(words("one two three"), now = 1000, stagger = 0)
+        assertEquals(reveal.alpha(0, 1080), reveal.alpha(2, 1080), 0f)
+        assertEquals(1f, reveal.alpha(2, reveal.doneAt), 0f)
+    }
+
+    @Test
     fun an_idle_line_needs_no_more_frames() {
         val reveal = WordReveal()
         assertTrue(reveal.isDone(0))

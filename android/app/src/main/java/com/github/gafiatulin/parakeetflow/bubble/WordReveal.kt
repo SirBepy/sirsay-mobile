@@ -19,7 +19,13 @@ internal class WordReveal {
         private set
 
     /** [animate] is false when the user turned animations off: every word is shown at once. */
-    fun update(newTokens: List<String>, now: Long, animate: Boolean = true) {
+    fun update(
+        newTokens: List<String>,
+        now: Long,
+        animate: Boolean = true,
+        // 0 fades all new words in together, for text that is not being heard live.
+        stagger: Long = STAGGER_MS
+    ) {
         val unchanged = tokens.zip(newTokens).takeWhile { (before, after) -> before == after }.size
         val kept = starts.take(unchanged)
         val fresh = newTokens.size - unchanged
@@ -28,10 +34,10 @@ internal class WordReveal {
             List(fresh) { now - FADE_MS }
         } else {
             // Behind a word that has not started yet, otherwise right away.
-            val first = max(now, (kept.lastOrNull() ?: Long.MIN_VALUE / 2) + STAGGER_MS)
+            val first = max(now, (kept.lastOrNull() ?: Long.MIN_VALUE / 2) + stagger)
             val room = max(0L, now + MAX_BACKLOG_MS - first)
-            val stagger = if (fresh > 1) min(STAGGER_MS, room / (fresh - 1)) else 0L
-            List(fresh) { first + it * stagger }
+            val step = if (fresh > 1) min(stagger, room / (fresh - 1)) else 0L
+            List(fresh) { first + it * step }
         }
 
         tokens = newTokens

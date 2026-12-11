@@ -321,7 +321,12 @@ private fun LatestWords(words: String, maxLines: Int, unsure: Boolean, color: Co
     remember(words) {
         // Animations off in the system settings: show the words at once.
         val animate = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-        reveal.update(tokens, SystemClock.uptimeMillis(), animate)
+        reveal.update(
+            tokens,
+            SystemClock.uptimeMillis(),
+            animate,
+            stagger = if (unsure) WordReveal.STAGGER_MS else 0L
+        )
     }
     // Only ticks while words are being written in; nothing runs once the line is settled.
     var tick by remember { mutableIntStateOf(0) }
@@ -336,6 +341,9 @@ private fun LatestWords(words: String, maxLines: Int, unsure: Boolean, color: Co
     val text = buildAnnotatedString {
         tokens.forEachIndexed { index, token ->
             var alpha = reveal.alpha(index, now)
+            // A word still waiting is left out, not drawn invisible: invisible words at the end
+            // would push every visible one off the start of a one-line card.
+            if (unsure && alpha <= 0f && index > 0) return@forEachIndexed
             if (unsure && index == tokens.lastIndex) alpha *= NEWEST_ALPHA
             if (index > 0) append(' ')
             withStyle(SpanStyle(color = color.copy(alpha = color.alpha * alpha))) { append(token) }
