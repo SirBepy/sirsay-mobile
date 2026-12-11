@@ -99,6 +99,24 @@ class LivePreviewTest {
     }
 
     @Test
+    fun the_live_words_are_refreshed_no_more_often_than_every_step() = runBlocking {
+        val chunks = Channel<FloatArray>(Channel.UNLIMITED)
+        var looks = 0
+        val session = ChunkTranscriptionSession(
+            engine, chunks, this,
+            pendingAudio = {
+                looks++
+                null
+            }
+        )
+        // The old step of 0.7 s would have looked once by now.
+        delay(1000)
+        assertEquals(0, looks)
+        assertTrue(ChunkTranscriptionSession.LIVE_STEP_MS >= 1500)
+        session.cancel()
+    }
+
+    @Test
     fun a_failing_look_at_the_pending_audio_does_not_cost_the_final_text() = runBlocking {
         val chunks = Channel<FloatArray>(Channel.UNLIMITED)
         val looked = CompletableDeferred<Unit>()

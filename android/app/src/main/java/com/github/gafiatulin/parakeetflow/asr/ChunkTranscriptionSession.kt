@@ -28,8 +28,17 @@ class ChunkTranscriptionSession(
     private val hasSpeech: suspend (FloatArray) -> Boolean = { true },
     private val pendingAudio: (() -> PendingAudio?)? = null,
     private val onLive: suspend (String) -> Unit = {},
-    private val liveStepMs: Long = 700
+    private val liveStepMs: Long = LIVE_STEP_MS
 ) {
+    companion object {
+        /**
+         * How often the live words are refreshed. Each refresh decodes the pending tail again and
+         * reads the focused field, so on the Flip4 a shorter step made the phone warm up faster
+         * without the words arriving any sooner than the reveal can write them in.
+         */
+        const val LIVE_STEP_MS = 1500L
+    }
+
     data class Result(val text: String, val chunkSizes: List<Int>, val speechChunks: Int)
 
     private val texts = mutableListOf<String>()

@@ -143,6 +143,9 @@ internal fun bubbleIconFor(phase: AppPhase): ImageVector = when (phase) {
     AppPhase.IDLE, AppPhase.RECORDING, AppPhase.INSERTING -> Icons.Default.Mic
 }
 
+/** Only a recording pulses; every other phase must leave the UI thread asleep between events. */
+internal fun bubblePulses(phase: AppPhase): Boolean = phase == AppPhase.RECORDING
+
 /** The look of the circle, shared with the preview in Settings. */
 internal fun Modifier.bubbleFace(color: Color, opacity: Float): Modifier =
     alpha(opacity)
@@ -174,20 +177,27 @@ private fun DictationBubble(
     var isHoldMode by remember { mutableStateOf(false) }
 
     // Pulsate while recording: hold mode pulses 1.4x–1.7x, tap mode pulses 1.0x–1.15x
-    val pulseTransition = rememberInfiniteTransition(label = "pulse")
     val pulseMin = if (isHoldMode) 1.4f else 1.0f
     val pulseMax = if (isHoldMode) 1.7f else 1.15f
-    val pulseRaw by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isHoldMode) 500 else 800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseRaw"
-    )
+    // The infinite transition only exists while pulsing: an unread one still wakes the UI every
+    // frame, which kept an idle bubble at about 9% of a CPU core.
+    val pulseRaw = if (bubblePulses(phase)) {
+        val pulseTransition = rememberInfiniteTransition(label = "pulse")
+        val raw by pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(if (isHoldMode) 500 else 800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulseRaw"
+        )
+        raw
+    } else {
+        0f
+    }
 
-    val baseScale = if (phase == AppPhase.RECORDING) pulseMin + pulseRaw * (pulseMax - pulseMin) else 1.0f
+    val baseScale = if (bubblePulses(phase)) pulseMin + pulseRaw * (pulseMax - pulseMin) else 1.0f
     // Shrink slightly when magnetized to dismiss target
     val dismissScale = 1f - (dismissProgress * 0.2f)
 
