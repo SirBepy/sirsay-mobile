@@ -356,7 +356,7 @@ private fun StatusRow(
     }
 }
 
-/** The newest [maxLines] lines of [words]; new words are written in one after the other. */
+/** The newest [maxLines] lines of [words]; new letters are written in one after the other. */
 @Composable
 private fun LatestWords(words: String, maxLines: Int, unsure: Boolean, color: Color) {
     val tokens = remember(words) { revealUnits(words) }
@@ -372,11 +372,11 @@ private fun LatestWords(words: String, maxLines: Int, unsure: Boolean, color: Co
             stagger = if (unsure) WordReveal.STAGGER_MS else 0L
         )
     }
-    // Only ticks while words are being written in; nothing runs once the line is settled.
+    // Only ticks while letters are being written in; nothing runs once the line is settled.
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(words) {
         while (!reveal.isDone(SystemClock.uptimeMillis())) {
-            // About 25 steps a second: every step lays out the whole line again, and a word fading
+            // About 25 steps a second: every step lays out the whole line again, and a letter fading
             // in reads the same at this rate as at the screen's 60 or 120.
             delay(REVEAL_TICK_MS)
             tick++

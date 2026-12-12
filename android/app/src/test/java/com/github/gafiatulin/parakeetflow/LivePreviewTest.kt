@@ -109,7 +109,7 @@ class LivePreviewTest {
                 null
             }
         )
-        // The old step of 0.7 s would have looked once by now.
+        // No look happens before the first LIVE_STEP_MS has passed.
         delay(1000)
         assertEquals(0, looks)
         assertTrue(ChunkTranscriptionSession.LIVE_STEP_MS >= 1500)

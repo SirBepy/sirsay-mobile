@@ -4,10 +4,11 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * When each word of the live text starts to appear, so new words are written in one after
- * the other instead of the whole line jumping. Times are in ms on any steady clock.
+ * When each unit (a letter, see `revealUnits`) of the live text starts to appear, so new units
+ * are written in one after the other instead of the whole line jumping. Times are in ms on any
+ * steady clock.
  *
- * A word that was already shown keeps its place in the queue, so a second batch of words
+ * A unit that was already shown keeps its place in the queue, so a second batch of units
  * arriving while the first is still being written follows it instead of cutting it short.
  */
 internal class WordReveal {
@@ -18,12 +19,12 @@ internal class WordReveal {
     var doneAt: Long = 0L
         private set
 
-    /** [animate] is false when the user turned animations off: every word is shown at once. */
+    /** [animate] is false when the user turned animations off: every unit is shown at once. */
     fun update(
         newTokens: List<String>,
         now: Long,
         animate: Boolean = true,
-        // 0 fades all new words in together, for text that is not being heard live.
+        // 0 fades all new units in together, for text that is not being heard live.
         stagger: Long = STAGGER_MS
     ) {
         val unchanged = tokens.zip(newTokens).takeWhile { (before, after) -> before == after }.size
@@ -48,7 +49,7 @@ internal class WordReveal {
         doneAt = (starts.lastOrNull() ?: 0L) + FADE_MS
     }
 
-    /** 0 while a word is waiting for its turn, 1 once it is fully there. */
+    /** 0 while a unit is waiting for its turn, 1 once it is fully there. */
     fun alpha(index: Int, now: Long): Float {
         val start = starts.getOrNull(index) ?: return 1f
         return ((now - start).toFloat() / FADE_MS).coerceIn(0f, 1f)
