@@ -46,7 +46,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +75,7 @@ private const val PADDING_DP = 14
 private const val STATUS_DP = 60 // status row and the gap above it
 private const val SLOW_NOTE_DP = 52 // two lines of bodyMedium and the gap above them
 private const val SLOW_AFTER_MS = 10_000L
+private const val REVEAL_TICK_MS = 40L
 private val OnLight = Color(0xFF2B1D00)
 
 /** Text colour that stays readable on any card colour the user picks. */
@@ -332,7 +332,9 @@ private fun LatestWords(words: String, maxLines: Int, unsure: Boolean, color: Co
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(words) {
         while (!reveal.isDone(SystemClock.uptimeMillis())) {
-            withFrameMillis { }
+            // About 25 steps a second: every step lays out the whole line again, and a word fading
+            // in reads the same at this rate as at the screen's 60 or 120.
+            delay(REVEAL_TICK_MS)
             tick++
         }
     }

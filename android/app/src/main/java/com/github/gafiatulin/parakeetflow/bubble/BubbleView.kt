@@ -29,7 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -43,6 +43,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private const val LONG_PRESS_MS = 300L
 private const val TAP_SLOP_PX = 30f
@@ -146,6 +147,17 @@ internal fun bubbleIconFor(phase: AppPhase): ImageVector = when (phase) {
 /** Only a recording pulses; every other phase must leave the UI thread asleep between events. */
 internal fun bubblePulses(phase: AppPhase): Boolean = phase == AppPhase.RECORDING
 
+/** [pulseWeight] 0 is a bubble at rest, 1 a fully pulsing one; a bubble near the dismiss target shrinks. */
+internal fun bubbleScale(
+    pulseRaw: Float,
+    pulseMin: Float,
+    pulseMax: Float,
+    pulseWeight: Float,
+    dismissProgress: Float
+): Float = (1f + (pulseMin + pulseRaw * (pulseMax - pulseMin) - 1f) * pulseWeight) * (1f - dismissProgress * 0.2f)
+
+internal fun quantizedScale(scale: Float): Float = (scale * 100f).roundToInt() / 100f
+
 /** The look of the circle, shared with the preview in Settings. */
 internal fun Modifier.bubbleFace(color: Color, opacity: Float): Modifier =
     alpha(opacity)
@@ -177,13 +189,33 @@ private fun DictationBubble(
     var isHoldMode by remember { mutableStateOf(false) }
 
     // Pulsate while recording: hold mode pulses 1.4x–1.7x, tap mode pulses 1.0x–1.15x
-    val pulseMin = if (isHoldMode) 1.4f else 1.0f
-    val pulseMax = if (isHoldMode) 1.7f else 1.15f
+    val pulseMin by animateFloatAsState(
+        targetValue = if (isHoldMode) 1.4f else 1.0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "pulseMin"
+    )
+    val pulseMax by animateFloatAsState(
+        targetValue = if (isHoldMode) 1.7f else 1.15f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "pulseMax"
+    )
+    // Eases the pulse in and out when the phase changes.
+    val pulseWeight by animateFloatAsState(
+        targetValue = if (bubblePulses(phase)) 1f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "pulseWeight"
+    )
+    // Shrink slightly when magnetized to dismiss target
+    val dismissAnim by animateFloatAsState(
+        targetValue = dismissProgress,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "dismissScale"
+    )
     // The infinite transition only exists while pulsing: an unread one still wakes the UI every
-    // frame, which kept an idle bubble at about 9% of a CPU core.
-    val pulseRaw = if (bubblePulses(phase)) {
-        val pulseTransition = rememberInfiniteTransition(label = "pulse")
-        val raw by pulseTransition.animateFloat(
+    // frame, which kept an idle bubble at about 9% of a CPU core. Its value is read only inside
+    // graphicsLayer below, so each frame moves the layer without recomposing the bubble.
+    val pulseRaw: State<Float> = if (bubblePulses(phase) || pulseWeight > 0.01f) {
+        rememberInfiniteTransition(label = "pulse").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -192,20 +224,18 @@ private fun DictationBubble(
             ),
             label = "pulseRaw"
         )
-        raw
     } else {
-        0f
+        remember { mutableFloatStateOf(0f) }
     }
 
-    val baseScale = if (bubblePulses(phase)) pulseMin + pulseRaw * (pulseMax - pulseMin) else 1.0f
-    // Shrink slightly when magnetized to dismiss target
-    val dismissScale = 1f - (dismissProgress * 0.2f)
-
-    val animScale by animateFloatAsState(
-        targetValue = baseScale * dismissScale,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "bubbleScale"
-    )
+    // Whole percent steps: the pulse is a background cue, and a smooth one redrew the overlay
+    // about 77 times a second, which was a quarter of a CPU core in the render thread. Only a
+    // changed step reaches the layer, so the frames in between are not drawn.
+    val scale by remember(pulseRaw) {
+        derivedStateOf {
+            quantizedScale(bubbleScale(pulseRaw.value, pulseMin, pulseMax, pulseWeight, dismissAnim))
+        }
+    }
 
     val visibleSize = bubbleSizeDp.dp
     // Keep a fixed padding around the visible bubble for the pulsation.
@@ -219,7 +249,11 @@ private fun DictationBubble(
         Box(
             modifier = Modifier
                 .size(visibleSize)
-                .scale(animScale)
+                .graphicsLayer {
+                    val s = scale
+                    scaleX = s
+                    scaleY = s
+                }
                 .bubbleFace(bgColor, bubbleOpacity)
                 .pointerInput(Unit) {
                     coroutineScope {
