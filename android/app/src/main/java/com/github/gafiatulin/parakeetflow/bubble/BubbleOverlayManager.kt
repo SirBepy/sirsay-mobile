@@ -91,7 +91,8 @@ class BubbleOverlayManager @Inject constructor() {
     private var card: CardWindow? = null
     private val liveWords = mutableStateOf("")
     private var hasLiveWords = false
-    private var liveOneLine = true
+    // Starts from the setting and is switched by tapping the live line, for as long as the bubble is up.
+    private val liveOneLine = mutableStateOf(true)
     private val cardPreview = mutableStateOf<RewritePreview?>(null)
     private var holdingPreview = false
     private var previewEnded = false
@@ -169,7 +170,7 @@ class BubbleOverlayManager @Inject constructor() {
         this.hapticsEnabled = hapticFeedback
         this.bubbleSizeDp = bubbleSizeDp
         this.bubbleColors = colors
-        this.liveOneLine = liveWordsOneLine
+        this.liveOneLine.value = liveWordsOneLine
         controlsInsetPx = (BUBBLE_CONTROLS_INSET_DP * density).toInt()
         val containerDp = bubbleSizeDp + BUBBLE_PADDING_DP * 2
         bubbleSizePx = (containerDp * density).toInt()
@@ -471,11 +472,11 @@ class BubbleOverlayManager @Inject constructor() {
         val heightDp = if (isNotice) {
             noticeHeightDp(fontScale)
         } else {
-            cardHeightDp(stopped, liveOneLine, fontScale)
+            cardHeightDp(stopped, liveOneLine.value, fontScale)
         }
         val height = (heightDp * density).toInt()
-        val tallest = (cardHeightDp(true, liveOneLine, fontScale) * density).toInt()
-        val inline = liveOneLine && !stopped
+        val tallest = (cardHeightDp(true, liveOneLine.value, fontScale) * density).toInt()
+        val inline = liveOneLine.value && !stopped
         card?.let {
             it.visibility.targetState = true
             if (it.inline.value != inline) {
@@ -509,7 +510,6 @@ class BubbleOverlayManager @Inject constructor() {
         val view = ComposeView(context)
         val window = CardWindow(view, owner, params, height, tallest)
         window.inline.value = inline
-        val oneLine = liveOneLine
         val colors = bubbleColors
         view.apply {
             setViewTreeLifecycleOwner(owner)
@@ -530,7 +530,7 @@ class BubbleOverlayManager @Inject constructor() {
                         visibility = window.visibility,
                         content = CardContent.of(liveWords.value, preview?.heard, raw, result, notice.value),
                         colors = colors,
-                        oneLine = oneLine,
+                        oneLine = liveOneLine.value,
                         onRight = onRightEdge.value,
                         growsUp = window.growsUp.value,
                         inline = window.inline.value,
@@ -538,7 +538,14 @@ class BubbleOverlayManager @Inject constructor() {
                         onClose = {
                             if (notice.value != null) endNotice.run() else preview?.let(::closePreview)
                         },
-                        onCancel = { preview?.cancel() }
+                        onCancel = { preview?.cancel() },
+                        onToggleLines = {
+                            liveOneLine.value = !liveOneLine.value
+                            syncCard()
+                        },
+                        onDragStart = { onDragStarted(context) },
+                        onDrag = { delta -> handleDrag(delta) },
+                        onDragEnd = { handleDragEnd() }
                     )
                 }
                 // The window stays until the exit animation has finished.

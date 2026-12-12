@@ -1,6 +1,9 @@
 package com.github.gafiatulin.parakeetflow
 
+import com.github.gafiatulin.parakeetflow.bubble.RevealRun
 import com.github.gafiatulin.parakeetflow.bubble.WordReveal
+import com.github.gafiatulin.parakeetflow.bubble.revealRuns
+import com.github.gafiatulin.parakeetflow.bubble.revealUnits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -89,6 +92,37 @@ class WordRevealTest {
         reveal.update(words("one two three"), now = 1000, stagger = 0)
         assertEquals(reveal.alpha(0, 1080), reveal.alpha(2, 1080), 0f)
         assertEquals(1f, reveal.alpha(2, reveal.doneAt), 0f)
+    }
+
+    @Test
+    fun text_is_split_into_letters_with_single_spaces() {
+        assertEquals(listOf("a", "b", " ", "c"), revealUnits("  ab \n c "))
+        assertEquals(listOf("😀"), revealUnits("😀"))
+    }
+
+    @Test
+    fun letters_are_written_in_one_after_the_other() {
+        val reveal = WordReveal()
+        val units = revealUnits("hi you")
+        reveal.update(units, now = 0)
+        val runs = revealRuns(units, { reveal.alpha(it, 50) }, hideWaiting = true)
+        // 50 ms in, the first letters are partly there and the last ones are still left out.
+        assertTrue(runs.joinToString("") { it.text }.length < units.size)
+        assertTrue(runs.first().alpha > 0f)
+    }
+
+    @Test
+    fun settled_letters_share_one_run_and_the_newest_word_is_dimmed() {
+        val units = revealUnits("one two")
+        val runs = revealRuns(units, { 1f }, hideWaiting = true, dimFrom = 4, dimTo = 0.5f)
+        assertEquals(listOf(RevealRun("one ", 1f), RevealRun("two", 0.5f)), runs)
+    }
+
+    @Test
+    fun a_waiting_letter_is_left_out_but_the_first_never_is() {
+        val runs = revealRuns(listOf("a", "b"), { 0f }, hideWaiting = true)
+        assertEquals(listOf(RevealRun("a", 0f)), runs)
+        assertEquals(1, revealRuns(listOf("a", "b"), { 0f }, hideWaiting = false).size)
     }
 
     @Test

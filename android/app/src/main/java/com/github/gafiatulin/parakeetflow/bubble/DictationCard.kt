@@ -49,7 +49,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
@@ -136,6 +139,10 @@ fun DictationCard(
     onUseMine: () -> Unit,
     onClose: () -> Unit,
     onCancel: () -> Unit = {},
+    onToggleLines: () -> Unit = {},
+    onDragStart: () -> Unit = {},
+    onDrag: (Offset) -> Unit = {},
+    onDragEnd: () -> Unit = {},
     // In the bubble's row, so it grows out of the bubble sideways, not up or down.
     inline: Boolean = false
 ) {
@@ -194,6 +201,9 @@ fun DictationCard(
                             enabled = stage == CardStage.DONE || stage == CardStage.NOTICE,
                             onClick = onClose
                         )
+                        // The live words are tapped to switch between one line and several, and
+                        // dragged to move the bubble they belong to.
+                        .liveLineGestures(stage == CardStage.LISTENING, onToggleLines, onDragStart, onDrag, onDragEnd)
                         .animateContentSize(tween(MORPH_MS))
                         .padding(horizontal = 16.dp, vertical = PADDING_DP.dp)
                 ) {
@@ -258,6 +268,40 @@ fun DictationCard(
     }
 }
 
+/** A tap (finger lifted without moving past the touch slop) toggles the lines; moving past it drags. */
+private fun Modifier.liveLineGestures(
+    enabled: Boolean,
+    onTap: () -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: () -> Unit
+): Modifier = if (!enabled) this else pointerInput(onTap, onDragStart, onDrag, onDragEnd) {
+    val slop = viewConfiguration.touchSlop
+    awaitPointerEventScope {
+        while (true) {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var total = Offset.Zero
+            var dragging = false
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null || !change.pressed) {
+                    if (dragging) onDragEnd() else onTap()
+                    break
+                }
+                val delta = change.position - change.previousPosition
+                total += delta
+                if (!dragging && total.getDistance() > slop) {
+                    dragging = true
+                    onDragStart()
+                }
+                if (dragging) onDrag(delta)
+                change.consume()
+            }
+        }
+    }
+}
+
 @Composable
 private fun StatusRow(
     rewriting: Boolean,
@@ -315,7 +359,7 @@ private fun StatusRow(
 /** The newest [maxLines] lines of [words]; new words are written in one after the other. */
 @Composable
 private fun LatestWords(words: String, maxLines: Int, unsure: Boolean, color: Color) {
-    val tokens = remember(words) { words.trim().split(Regex("\\s+")) }
+    val tokens = remember(words) { revealUnits(words) }
     val reveal = remember { WordReveal() }
     val resolver = LocalContext.current.contentResolver
     remember(words) {
@@ -341,14 +385,18 @@ private fun LatestWords(words: String, maxLines: Int, unsure: Boolean, color: Co
 
     val now = SystemClock.uptimeMillis().also { tick }
     val text = buildAnnotatedString {
-        tokens.forEachIndexed { index, token ->
-            var alpha = reveal.alpha(index, now)
-            // A word still waiting is left out, not drawn invisible: invisible words at the end
-            // would push every visible one off the start of a one-line card.
-            if (unsure && alpha <= 0f && index > 0) return@forEachIndexed
-            if (unsure && index == tokens.lastIndex) alpha *= NEWEST_ALPHA
-            if (index > 0) append(' ')
-            withStyle(SpanStyle(color = color.copy(alpha = color.alpha * alpha))) { append(token) }
+        // A letter still waiting is left out, not drawn invisible: invisible letters at the end
+        // would push every visible one off the start of a one-line card. Settled letters share
+        // one span, so a tick does not build a span per letter.
+        val runs = revealRuns(
+            tokens,
+            alphaOf = { reveal.alpha(it, now) },
+            hideWaiting = unsure,
+            dimFrom = if (unsure) tokens.lastIndexOf(" ") + 1 else Int.MAX_VALUE,
+            dimTo = NEWEST_ALPHA
+        )
+        for (run in runs) {
+            withStyle(SpanStyle(color = color.copy(alpha = color.alpha * run.alpha))) { append(run.text) }
         }
     }
 
