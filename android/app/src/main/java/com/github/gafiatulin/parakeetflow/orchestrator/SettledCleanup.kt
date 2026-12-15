@@ -34,8 +34,14 @@ class SettledCleanup(
     private val minSpanWords: Int = MIN_SPAN_WORDS
 ) {
     companion object {
-        /** A settled stretch shorter than this waits for more, since each model call costs a fixed 2 s. */
-        const val MIN_SPAN_WORDS = 15
+        /**
+         * A settled stretch shorter than this waits for more. Each model call costs a fixed 2 s and
+         * reads the whole system prompt again. Measured on the Flip4 (2026-12-15), 8 dictations of
+         * 66 s back to back: one call at stop 118 CPU ticks/s, a 15 word minimum (5 calls plus the
+         * tail) 136, a 45 word minimum 121. It also bounds what is left at stop to about 45 words
+         * plus the newest sentence.
+         */
+        const val MIN_SPAN_WORDS = 45
 
         // Parakeet punctuates and capitalizes, so a sentence ends at . ! ? before an opener.
         private val SENTENCE_GAP = Regex("(?<=[.!?])\\s+(?=[\\p{Lu}\\p{N}\"'(\\[])")

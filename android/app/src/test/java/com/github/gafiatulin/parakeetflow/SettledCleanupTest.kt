@@ -121,6 +121,14 @@ class SettledCleanupTest {
     }
 
     @Test
+    fun the_default_minimum_leaves_about_one_piece_of_speech_open() {
+        val sentence = "one two three four five six seven eight nine ten."
+        // 40 words behind the newest sentence wait; 50 settle.
+        assertEquals(0, SettledCleanup.settledEnd("${"$sentence ".repeat(4)}Last one here.", 0, SettledCleanup.MIN_SPAN_WORDS))
+        assertTrue(SettledCleanup.settledEnd("${"$sentence ".repeat(5)}Last one here.", 0, SettledCleanup.MIN_SPAN_WORDS) > 0)
+    }
+
+    @Test
     fun with_the_gpu_option_off_everything_is_cleaned_once_at_stop() = run {
         val c = cleanup(this, enabled = false)
         c.onPiece("Hello there. How are you.")
