@@ -19,6 +19,7 @@ import kotlinx.coroutines.selects.select
  * @param hasSpeech keeps silent pieces away from the model.
  * @param pendingAudio the audio no piece covers yet; with it, [onLive] gets the words so far
  * while the recording runs.
+ * @param onPiece gets the text of each piece as soon as it is transcribed.
  */
 class ChunkTranscriptionSession(
     private val engine: TranscriptionEngine,
@@ -28,6 +29,7 @@ class ChunkTranscriptionSession(
     private val hasSpeech: suspend (FloatArray) -> Boolean = { true },
     private val pendingAudio: (() -> PendingAudio?)? = null,
     private val onLive: suspend (String) -> Unit = {},
+    private val onPiece: suspend (String) -> Unit = {},
     private val liveStepMs: Long = LIVE_STEP_MS
 ) {
     companion object {
@@ -83,6 +85,13 @@ class ChunkTranscriptionSession(
                     if (text.isNotEmpty()) {
                         texts += text
                         textSoFar = texts.joinToString(" ")
+                        try {
+                            onPiece(text)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // Settling text early is an optimization; it must never cost the transcript.
+                        }
                     }
                 }
                 processed++

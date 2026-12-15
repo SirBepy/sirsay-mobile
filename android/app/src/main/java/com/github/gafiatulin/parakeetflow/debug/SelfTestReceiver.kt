@@ -14,7 +14,8 @@ import javax.inject.Inject
 /**
  * `adb shell am broadcast` entry point: feeds selftest.wav (16 kHz mono PCM16) through dictation.
  * With `--ez text true` it cleans the lines of selftest.txt instead and writes selftest-out.txt,
- * using selftest-prompt.txt as the system prompt when that file exists.
+ * using selftest-prompt.txt as the system prompt when that file exists. With `--ez settled true`
+ * the lines are the pieces of one dictation (`--el gap <ms>` apart) cleaned as a recording does.
  */
 @AndroidEntryPoint
 class SelfTestReceiver : BroadcastReceiver() {
@@ -34,7 +35,9 @@ class SelfTestReceiver : BroadcastReceiver() {
                 orchestrator.processTestText(
                     lines = input.readLines().filter { it.isNotBlank() },
                     systemPrompt = File(dir, "selftest-prompt.txt").takeIf { it.exists() }?.readText(),
-                    output = File(dir, "selftest-out.txt")
+                    output = File(dir, "selftest-out.txt"),
+                    settled = intent.getBooleanExtra("settled", false),
+                    pieceGapMs = intent.getLongExtra("gap", 0L)
                 )
             }.onFailure { pipelineLog.add("selftest: unreadable text ${it.javaClass.simpleName}") }
             return

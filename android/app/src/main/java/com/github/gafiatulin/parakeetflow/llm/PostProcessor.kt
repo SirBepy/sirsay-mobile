@@ -20,7 +20,16 @@ class PostProcessor @Inject constructor(
 ) {
     companion object {
         private const val TAG = "PostProcessor"
-        private const val REWRITE_TIMEOUT_MS = 30_000L
+        private const val MIN_REWRITE_TIMEOUT_MS = 30_000L
+
+        // Measured on the Flip4 (2026-12-15): about 2 s plus 0.043 s per word, so 862 words took 30 s
+        // and were inserted uncleaned. This allows about three times that.
+        private const val REWRITE_BASE_MS = 10_000L
+        private const val REWRITE_PER_WORD_MS = 120L
+
+        /** How long the model may take for [text] before the raw text is used instead. */
+        internal fun rewriteTimeoutMs(text: String): Long =
+            maxOf(MIN_REWRITE_TIMEOUT_MS, REWRITE_BASE_MS + REWRITE_PER_WORD_MS * CleanupWords.countWords(text))
     }
 
     @Volatile
@@ -107,7 +116,7 @@ class PostProcessor @Inject constructor(
                 )
             )
 
-            val result = slot.run(REWRITE_TIMEOUT_MS) { stopSwitch ->
+            val result = slot.run(rewriteTimeoutMs(rawText)) { stopSwitch ->
                 val eng = engine?.takeIf { isInitialized } ?: return@run null
                 eng.createConversation(convConfig).use { conv ->
                     if (!stopSwitch.arm(conv::cancelProcess)) return@use null

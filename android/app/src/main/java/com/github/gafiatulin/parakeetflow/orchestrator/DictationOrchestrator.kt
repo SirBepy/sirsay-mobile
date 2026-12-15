@@ -9,6 +9,7 @@ import com.github.gafiatulin.parakeetflow.audio.SpeechActivityDetector
 import com.github.gafiatulin.parakeetflow.context.ContextReader
 import com.github.gafiatulin.parakeetflow.core.model.AppContext
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
+import com.github.gafiatulin.parakeetflow.core.model.UserSettings
 import com.github.gafiatulin.parakeetflow.core.model.TranscriptionRecord
 import com.github.gafiatulin.parakeetflow.core.util.CustomWords
 import com.github.gafiatulin.parakeetflow.core.util.DashFilter
@@ -96,6 +97,7 @@ class DictationOrchestrator @Inject constructor(
     @Volatile
     private var isRecording = false
     private var chunkSession: ChunkTranscriptionSession? = null
+    private var settledCleanup: SettledCleanup? = null
     private var isTestRecording = false
 
     // The stopped dictation that is still being worked on.
@@ -124,8 +126,16 @@ class DictationOrchestrator @Inject constructor(
     /**
      * Self-test: cleans each line as if it had just been transcribed. No audio, so the phone
      * stays quiet. [systemPrompt] tries a prompt without a new build.
+     * With [settled], the lines are the pieces of one dictation, [pieceGapMs] apart, cleaned the way
+     * a recording does: settled sentences while the pieces come in, the open rest at the end.
      */
-    fun processTestText(lines: List<String>, systemPrompt: String?, output: java.io.File) {
+    fun processTestText(
+        lines: List<String>,
+        systemPrompt: String?,
+        output: java.io.File,
+        settled: Boolean = false,
+        pieceGapMs: Long = 0
+    ) {
         scope.launch {
             // A test tool must never take the dictation service down with a file error.
             runCatching {
@@ -134,6 +144,28 @@ class DictationOrchestrator @Inject constructor(
                 initializeLlm()
                 val settings = preferencesDataStore.settings.first()
                 output.writeText("llmReady=${postProcessor.isReady}\n")
+                if (settled) {
+                    val cleanup = SettledCleanup(
+                        scope = scope,
+                        enabled = { true },
+                        prepare = { prepareForCleanup(it, settings) },
+                        clean = { postProcessor.cleanup(it, AppContext(), settings.allowEmDashes, systemPrompt) }
+                    )
+                    lines.forEach {
+                        cleanup.onPiece(it)
+                        delay(pieceGapMs)
+                    }
+                    val start = System.currentTimeMillis()
+                    val text = cleanup.finish(lines.joinToString(" ") { it.trim() })
+                    val millis = System.currentTimeMillis() - start
+                    cleanup.cancel()
+                    val cleaned = if (settings.allowEmDashes) text else DashFilter.filter(text)
+                    output.appendText(
+                        "settled=${cleanup.settledSpans} tailWords=${cleanup.tailWords} finish=${millis}ms " +
+                            "${cleaned.replace("\n", "\\n")}\ndone\n"
+                    )
+                    return@runCatching
+                }
                 lines.forEachIndexed { index, line ->
                     val raw = CustomWords.apply(line, settings.customWords)
                     val filtered = if (settings.fillerFilterEnabled) FillerWordFilter.filter(raw) else raw
@@ -197,6 +229,31 @@ class DictationOrchestrator @Inject constructor(
         success
     }
 
+    /** Cleanup rules steps 1 to 4 for one piece of the transcript. */
+    private fun prepareForCleanup(text: String, settings: UserSettings): Prepared {
+        val raw = CustomWords.apply(text, settings.customWords)
+        val filtered = if (settings.fillerFilterEnabled) FillerWordFilter.filter(raw) else raw
+        return Prepared(
+            text = SpelledCorrection.apply(filtered),
+            skipCleanup = filtered == raw && promptBuilder.canSkipCleanup(raw)
+        )
+    }
+
+    // Only with the cleanup model on the GPU: a long dictation's cleanup then runs while the user
+    // still talks. The CPU model is slower and hotter, so it keeps the single cleanup at stop.
+    private fun newSettledCleanup() = SettledCleanup(
+        scope = scope,
+        enabled = {
+            val settings = preferencesDataStore.settings.first()
+            settings.llmEnabled && settings.llmGpu
+        },
+        prepare = { prepareForCleanup(it, preferencesDataStore.settings.first()) },
+        clean = { text ->
+            initializeLlm()
+            postProcessor.cleanup(text, AppContext(), preferencesDataStore.settings.first().allowEmDashes)
+        }
+    )
+
     /** Loads the cleanup model while the user is still speaking. */
     private suspend fun warmUpCleanup() {
         if (preferencesDataStore.settings.first().llmEnabled) initializeLlm()
@@ -252,6 +309,8 @@ class DictationOrchestrator @Inject constructor(
             // Password text is never put on screen, so null keeps the live panel away.
             serviceBridge.updateLiveWords(if (sawPassword) null else "")
             pipelineLog.add("recording started, test=$isTestRecording asrReady=${transcriptionEngine.isReady} llmReady=${postProcessor.isReady}")
+            val settled = newSettledCleanup()
+            settledCleanup = settled
             chunkSession = ChunkTranscriptionSession(
                 engine = transcriptionEngine,
                 chunks = checkNotNull(audioCaptureManager.currentChunks),
@@ -271,7 +330,8 @@ class DictationOrchestrator @Inject constructor(
                         audioCaptureManager.pendingAudio()
                     }
                 }),
-                onLive = { text -> showLiveWords(number, text) }
+                onLive = { text -> showLiveWords(number, text) },
+                onPiece = settled::onPiece
             )
             replay?.let { job ->
                 scope.launch {
@@ -286,6 +346,8 @@ class DictationOrchestrator @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start recording", e)
             isRecording = false
+            settledCleanup?.cancel()
+            settledCleanup = null
             serviceBridge.updateLiveWords(null)
             handleError(NOTICE_NO_RECORDING)
         }
@@ -343,6 +405,8 @@ class DictationOrchestrator @Inject constructor(
         val heard = if (spokenIntoPassword) "" else serviceBridge.liveWords.value.orEmpty()
         val session = chunkSession
         chunkSession = null
+        val settled = settledCleanup
+        settledCleanup = null
         val preview = RewritePreview(heard)
         processing = preview
 
@@ -426,7 +490,11 @@ class DictationOrchestrator @Inject constructor(
                         val pending = scope.async {
                             // Waits out a model that is still loading instead of inserting raw text.
                             initializeLlm()
-                            postProcessor.cleanup(correctedText, appContext, settings.allowEmDashes)
+                            if (settled != null && settled.settledSpans > 0) {
+                                settled.finish(transcript.text)
+                            } else {
+                                postProcessor.cleanup(correctedText, appContext, settings.allowEmDashes)
+                            }
                         }
                         rewrite = pending
                         // Password text is never put on screen; the card stays for its Cancel.
@@ -445,7 +513,7 @@ class DictationOrchestrator @Inject constructor(
                     }
                     Log.d(TAG, "Cleaned text: $cleanedText")
 
-                    pipelineLog.add("asr=${asrMillis}ms llm=${llmMillis}ms llmReady=${postProcessor.isReady} skipped=$skipCleanup keptMine=$keptMine")
+                    pipelineLog.add("asr=${asrMillis}ms llm=${llmMillis}ms llmReady=${postProcessor.isReady} skipped=$skipCleanup keptMine=$keptMine settled=${settled?.settledSpans ?: 0} tailWords=${settled?.tailWords ?: 0}")
                     // Real dictations never reach this file; only self-test audio does.
                     if (isTest) pipelineLog.add("raw=[$rawText] cleaned=[$cleanedText]")
 
@@ -504,6 +572,7 @@ class DictationOrchestrator @Inject constructor(
                 // The early exits: no audio, no speech, an error.
                 // A session left open by an error would keep reading the next recording.
                 session?.cancel()
+                settled?.cancel()
                 rewrite?.cancel()
                 serviceBridge.hideRewritePreview(preview)
                 if (processing === preview) processing = null
@@ -537,6 +606,8 @@ class DictationOrchestrator @Inject constructor(
 
         chunkSession?.cancel()
         chunkSession = null
+        settledCleanup?.cancel()
+        settledCleanup = null
         try {
             audioCaptureManager.stopCapture()
         } catch (e: Exception) {
