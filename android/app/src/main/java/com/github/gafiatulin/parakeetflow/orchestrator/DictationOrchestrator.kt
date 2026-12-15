@@ -7,6 +7,7 @@ import com.github.gafiatulin.parakeetflow.audio.AudioCaptureManager
 import com.github.gafiatulin.parakeetflow.audio.SileroVadSegmenter
 import com.github.gafiatulin.parakeetflow.audio.SpeechActivityDetector
 import com.github.gafiatulin.parakeetflow.context.ContextReader
+import com.github.gafiatulin.parakeetflow.core.glossary.GlossaryStore
 import com.github.gafiatulin.parakeetflow.core.model.AppContext
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
 import com.github.gafiatulin.parakeetflow.core.model.UserSettings
@@ -83,6 +84,7 @@ class DictationOrchestrator @Inject constructor(
     private val historyRepository: HistoryRepository,
     private val preferencesDataStore: com.github.gafiatulin.parakeetflow.core.preferences.PreferencesDataStore,
     private val feedbackManager: FeedbackManager,
+    private val glossaryStore: GlossaryStore,
     private val transcriptExporter: TranscriptExporter,
     private val vadSegmenter: SileroVadSegmenter,
     private val pipelineLog: PipelineLog
@@ -134,7 +136,9 @@ class DictationOrchestrator @Inject constructor(
         systemPrompt: String?,
         output: java.io.File,
         settled: Boolean = false,
-        pieceGapMs: Long = 0
+        pieceGapMs: Long = 0,
+        // Null means the names of the user's glossary.
+        names: List<String>? = null
     ) {
         scope.launch {
             // A test tool must never take the dictation service down with a file error.
@@ -149,7 +153,7 @@ class DictationOrchestrator @Inject constructor(
                         scope = scope,
                         enabled = { true },
                         prepare = { prepareForCleanup(it, settings) },
-                        clean = { postProcessor.cleanup(it, AppContext(), settings.allowEmDashes, systemPrompt) }
+                        clean = { postProcessor.cleanup(it, AppContext(), settings.allowEmDashes, systemPrompt, names) }
                     )
                     lines.forEach {
                         cleanup.onPiece(it)
@@ -167,14 +171,14 @@ class DictationOrchestrator @Inject constructor(
                     return@runCatching
                 }
                 lines.forEachIndexed { index, line ->
-                    val raw = CustomWords.apply(line, settings.customWords)
+                    val raw = CustomWords.apply(line, glossaryStore.current())
                     val filtered = if (settings.fillerFilterEnabled) FillerWordFilter.filter(raw) else raw
                     val corrected = SpelledCorrection.apply(filtered)
                     val start = System.currentTimeMillis()
                     val chosen = if (filtered == raw && promptBuilder.canSkipCleanup(raw)) {
                         corrected
                     } else {
-                        postProcessor.cleanup(corrected, AppContext(), settings.allowEmDashes, systemPrompt)
+                        postProcessor.cleanup(corrected, AppContext(), settings.allowEmDashes, systemPrompt, names)
                     }
                     val cleaned = if (settings.allowEmDashes) chosen else DashFilter.filter(chosen)
                     val millis = System.currentTimeMillis() - start
@@ -230,8 +234,8 @@ class DictationOrchestrator @Inject constructor(
     }
 
     /** Cleanup rules steps 1 to 4 for one piece of the transcript. */
-    private fun prepareForCleanup(text: String, settings: UserSettings): Prepared {
-        val raw = CustomWords.apply(text, settings.customWords)
+    private suspend fun prepareForCleanup(text: String, settings: UserSettings): Prepared {
+        val raw = CustomWords.apply(text, glossaryStore.current())
         val filtered = if (settings.fillerFilterEnabled) FillerWordFilter.filter(raw) else raw
         return Prepared(
             text = SpelledCorrection.apply(filtered),
@@ -354,7 +358,7 @@ class DictationOrchestrator @Inject constructor(
     }
 
     private suspend fun showLiveWords(number: Int, text: String) {
-        val words = CustomWords.apply(text, preferencesDataStore.settings.first().customWords)
+        val words = CustomWords.apply(text, glossaryStore.current())
         // Start, stop and cancel run on the main thread, so none can slip in between.
         withContext(Dispatchers.Main) {
             if (!isRecording || number != recordingNumber || words == serviceBridge.liveWords.value) {
@@ -407,7 +411,7 @@ class DictationOrchestrator @Inject constructor(
         chunkSession = null
         val settled = settledCleanup
         settledCleanup = null
-        val preview = RewritePreview(heard)
+        val preview = RewritePreview(heard) { learned -> scope.launch { glossaryStore.undoLearned(learned) } }
         processing = preview
 
         scope.launch {
@@ -455,7 +459,7 @@ class DictationOrchestrator @Inject constructor(
                     val asrMillis = System.currentTimeMillis() - processingStart
                     pipelineLog.add("chunks=${transcript.chunkSizes} doneAtStop=$doneAtStop asrDir=${modelManager.getAsrModelDir().name}")
                     val settings = preferencesDataStore.settings.first()
-                    val rawText = CustomWords.apply(transcript.text, settings.customWords)
+                    val rawText = CustomWords.apply(transcript.text, glossaryStore.current())
                     if (rawText.isBlank()) {
                         pipelineLog.add("end: empty transcription")
                         serviceBridge.updatePhase(AppPhase.IDLE)
@@ -472,7 +476,8 @@ class DictationOrchestrator @Inject constructor(
                     }
                     Log.d(TAG, "Filtered text: $filteredText")
                     // A spoken spelling correction is applied with or without the cleanup model.
-                    val correctedText = SpelledCorrection.apply(filteredText)
+                    val corrected = SpelledCorrection.correct(filteredText)
+                    val correctedText = corrected.text
 
                     // 4. Read context from the currently focused app
                     val appContext = contextReader.readCurrentContext()
@@ -507,8 +512,15 @@ class DictationOrchestrator @Inject constructor(
                     val llmMillis = System.currentTimeMillis() - llmStart
                     // From here Cancel does nothing; if it came first, nothing is shown or typed.
                     if (!preview.seal()) awaitCancellation()
-                    // The card shows the rewrite for a moment after it is inserted.
-                    if (settings.llmEnabled && !skipCleanup && !keptMine && !appContext.isPassword) {
+                    // The card shows the text for a moment after it is inserted, with Fix.
+                    val recordId = UUID.randomUUID().toString()
+                    if (!appContext.isPassword && cleanedText.isNotBlank()) {
+                        // A spoken spelling is remembered as a rule, unless the user kept their own words,
+                        // and never from test audio, which must not touch the user's glossary.
+                        if (!isTest && !keptMine && corrected.spellings.isNotEmpty()) {
+                            preview.learned.value = glossaryStore.learnPairs(corrected.spellings)
+                        }
+                        preview.recordId.value = recordId
                         preview.result.value = cleanedText
                     }
                     Log.d(TAG, "Cleaned text: $cleanedText")
@@ -526,7 +538,7 @@ class DictationOrchestrator @Inject constructor(
 
                     // 7. Save to history
                     val record = TranscriptionRecord(
-                        id = UUID.randomUUID().toString(),
+                        id = recordId,
                         rawText = rawText,
                         filteredText = filteredText,
                         cleanedText = cleanedText,
@@ -554,8 +566,7 @@ class DictationOrchestrator @Inject constructor(
                     pipelineLog.add("end: cancelled by user")
                     if (!secret) {
                         // Pieces finished after stop can be more than the live words.
-                        val words = preferencesDataStore.settings.first().customWords
-                        val pieces = CustomWords.apply(session?.textSoFar.orEmpty(), words)
+                        val pieces = CustomWords.apply(session?.textSoFar.orEmpty(), glossaryStore.current())
                         val longest = if (pieces.length > transcribed.length) pieces else transcribed
                         keepCancelled(longest, stoppedIn?.appLabel.orEmpty(), audioMillis)
                     }

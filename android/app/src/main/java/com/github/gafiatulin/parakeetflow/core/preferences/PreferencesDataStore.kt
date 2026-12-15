@@ -15,10 +15,9 @@ import com.github.gafiatulin.parakeetflow.core.model.DEFAULT_RECORDING_COLOR
 import com.github.gafiatulin.parakeetflow.core.model.DEFAULT_TRANSCRIBING_COLOR
 import com.github.gafiatulin.parakeetflow.core.model.MdContentMode
 import com.github.gafiatulin.parakeetflow.core.model.UserSettings
-import com.github.gafiatulin.parakeetflow.core.util.CustomWords
-import com.github.gafiatulin.parakeetflow.core.util.WordRule
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,6 +47,7 @@ class PreferencesDataStore @Inject constructor(
         val RECORDING_COLOR = intPreferencesKey("recording_color")
         val TRANSCRIBING_COLOR = intPreferencesKey("transcribing_color")
         val WORDS_COLOR = intPreferencesKey("words_color")
+        // Only read once, to move the old Words tab into the glossary file.
         val CUSTOM_WORDS = stringPreferencesKey("custom_words")
         val BUBBLE_CONTROLS_BESIDE = booleanPreferencesKey("bubble_controls_beside")
         val LIVE_WORDS_ONE_LINE = booleanPreferencesKey("live_words_one_line")
@@ -83,7 +83,6 @@ class PreferencesDataStore @Inject constructor(
             recordingColor = prefs[Keys.RECORDING_COLOR] ?: DEFAULT_RECORDING_COLOR,
             transcribingColor = prefs[Keys.TRANSCRIBING_COLOR] ?: DEFAULT_TRANSCRIBING_COLOR,
             wordsColor = prefs[Keys.WORDS_COLOR] ?: DEFAULT_BUBBLE_COLOR,
-            customWords = CustomWords.decode(prefs[Keys.CUSTOM_WORDS].orEmpty()),
             bubbleControlsBeside = prefs[Keys.BUBBLE_CONTROLS_BESIDE] ?: true,
             // One default, shared with UserSettings, so a user who never chose gets the same as a fresh object.
             liveWordsOneLine = prefs[Keys.LIVE_WORDS_ONE_LINE] ?: UserSettings().liveWordsOneLine,
@@ -169,8 +168,11 @@ class PreferencesDataStore @Inject constructor(
         context.dataStore.edit { it[Keys.WORDS_COLOR] = color }
     }
 
-    suspend fun setCustomWords(rules: List<WordRule>) {
-        context.dataStore.edit { it[Keys.CUSTOM_WORDS] = CustomWords.encode(rules) }
+    /** The rules the old Words tab kept here; they move into the glossary file (GlossaryStore). */
+    suspend fun legacyCustomWords(): String? = context.dataStore.data.first()[Keys.CUSTOM_WORDS]
+
+    suspend fun clearLegacyCustomWords() {
+        context.dataStore.edit { it.remove(Keys.CUSTOM_WORDS) }
     }
 
     suspend fun setBubbleOpacity(opacity: Float) {

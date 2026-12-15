@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -44,6 +47,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.github.gafiatulin.parakeetflow.core.glossary.learnedMessage
 import com.github.gafiatulin.parakeetflow.core.model.ModelStatus
 import com.github.gafiatulin.parakeetflow.core.model.TranscriptionRecord
 import com.github.gafiatulin.parakeetflow.core.util.TodayStats
@@ -56,6 +60,7 @@ import com.github.gafiatulin.parakeetflow.viewmodel.AppViewModel
 import com.github.gafiatulin.parakeetflow.viewmodel.HistoryViewModel
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlinx.coroutines.launch
 
 /** The first tab: whether dictation is on, today's totals and past dictations. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -64,6 +69,9 @@ fun HistoryScreen(
     onNavigateToPermissions: () -> Unit,
     onNavigateToModels: () -> Unit,
     appViewModel: AppViewModel,
+    // A dictation to open for correcting, from the card's Fix button.
+    fixRecordId: String? = null,
+    onFixShown: () -> Unit = {},
     viewModel: HistoryViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -73,6 +81,17 @@ fun HistoryScreen(
     val dateFormat = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
     var confirmClear by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<TranscriptionRecord?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    // The record may not be loaded yet when Fix is tapped, so this waits for it.
+    LaunchedEffect(fixRecordId, records) {
+        if (fixRecordId != null && records.any { it.id == fixRecordId }) {
+            editingId = fixRecordId
+            onFixShown()
+        }
+    }
 
     // Re-check permissions on resume (returning from system settings)
     var refreshKey by remember { mutableIntStateOf(0) }
@@ -132,6 +151,7 @@ fun HistoryScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("SirSay") },
@@ -171,6 +191,7 @@ fun HistoryScreen(
                     record,
                     dateFormat.format(Date(record.timestampMillis)),
                     onDelete = { deleting = record },
+                    onEdit = { editingId = record.id },
                     modifier = Modifier.animateItem()
                 )
             }
@@ -194,6 +215,27 @@ fun HistoryScreen(
         )
     }
 
+    records.firstOrNull { it.id == editingId }?.let { record ->
+        EditDialog(
+            record = record,
+            onDismiss = { editingId = null },
+            onSave = { text ->
+                editingId = null
+                viewModel.edit(record, text) { learned ->
+                    scope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        val result = snackbar.showSnackbar(
+                            message = learnedMessage(learned).orEmpty(),
+                            actionLabel = "Undo",
+                            duration = SnackbarDuration.Long
+                        )
+                        if (result == SnackbarResult.ActionPerformed) viewModel.undoLearned(learned)
+                    }
+                }
+            }
+        )
+    }
+
     deleting?.let { record ->
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -210,6 +252,34 @@ fun HistoryScreen(
             }
         )
     }
+}
+
+/** The text of a dictation, to correct. Spellings that changed are added to Words. */
+@Composable
+private fun EditDialog(record: TranscriptionRecord, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by rememberSaveable(record.id) { mutableStateOf(record.cleanedText) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Fix this dictation") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                supportingText = { Text("Words you correct are added to Words, so they come out right next time.") },
+                minLines = 3,
+                maxLines = 8,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = text.isNotBlank() && text.trim() != record.cleanedText,
+                onClick = { onSave(text) }
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 @Composable
@@ -266,6 +336,7 @@ private fun RecordCard(
     record: TranscriptionRecord,
     time: String,
     onDelete: () -> Unit,
+    onEdit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -277,6 +348,7 @@ private fun RecordCard(
         Column(modifier = Modifier.animateContentSize(tween(250)).padding(start = 16.dp, top = 14.dp, bottom = 4.dp)) {
             if (expanded) {
                 Column(modifier = Modifier.padding(end = 16.dp)) {
+                    record.editedFrom?.let { PipelineStageRow(label = "Before your fix", text = it) }
                     PipelineStageRow(label = "Raw", text = record.rawText)
                     if (record.filteredText != record.rawText) {
                         PipelineStageRow(label = "Filtered", text = record.filteredText)
@@ -315,6 +387,9 @@ private fun RecordCard(
                     IconButton(onClick = onDelete) {
                         Icon(Icons.Default.Delete, "Delete", modifier = Modifier.size(18.dp))
                     }
+                }
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Default.Edit, "Fix", modifier = Modifier.size(18.dp))
                 }
                 IconButton(onClick = { copy(context, record.cleanedText) }) {
                     Icon(Icons.Default.ContentCopy, "Copy", modifier = Modifier.size(18.dp))

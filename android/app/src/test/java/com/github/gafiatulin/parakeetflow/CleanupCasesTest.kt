@@ -1,9 +1,10 @@
 package com.github.gafiatulin.parakeetflow
 
+import com.github.gafiatulin.parakeetflow.core.glossary.Glossary
+import com.github.gafiatulin.parakeetflow.core.glossary.heardOf
 import com.github.gafiatulin.parakeetflow.core.util.CustomWords
 import com.github.gafiatulin.parakeetflow.core.util.DashFilter
 import com.github.gafiatulin.parakeetflow.core.util.FillerWordFilter
-import com.github.gafiatulin.parakeetflow.core.util.WordRule
 import com.github.gafiatulin.parakeetflow.llm.PromptBuilder
 import com.github.gafiatulin.parakeetflow.llm.SpelledCorrection
 import kotlinx.serialization.json.Json
@@ -32,17 +33,13 @@ class CleanupCasesTest {
 
     private fun JsonObject.string(key: String) = getValue(key).jsonPrimitive.content
 
-    private fun JsonObject.words() = this["words"]?.jsonArray.orEmpty().map { pair ->
-        val (heard, write) = pair.jsonArray.map { it.jsonPrimitive.content }
-        WordRule(heard, write)
-    }
-
-    @Test
-    fun `user words survive being stored`() {
-        val rules = listOf(WordRule("a, b", "C++"), WordRule("d", "E"))
-        assertEquals(rules, CustomWords.decode(CustomWords.encode(rules)))
-        assertEquals(emptyList<WordRule>(), CustomWords.decode(""))
-    }
+    // The case's "words" are [heard, write] pairs, as the old Words tab kept them.
+    private fun JsonObject.words(): Glossary = Glossary().importRules(
+        this["words"]?.jsonArray.orEmpty().map { pair ->
+            val (heard, write) = pair.jsonArray.map { it.jsonPrimitive.content }
+            heard to write
+        }
+    )
 
     // Mirrors the order in DictationOrchestrator.
     private fun skips(input: String): Boolean {

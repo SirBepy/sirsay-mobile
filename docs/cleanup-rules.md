@@ -6,22 +6,56 @@ The rules are written for English.
 
 ## Order
 
-1. Custom words (always).
+1. Glossary (always).
 2. Filler and stutter filter (when the filler filter setting is on).
 3. Spelled corrections (always).
 4. Decide whether the cleanup model is needed.
-5. Cleanup model (when cleanup is on and step 4 did not skip it).
+5. Cleanup model (when cleanup is on and step 4 did not skip it), then the glossary again on its reply.
 6. Em dash replacement on the text about to be inserted (unless the user allows em dashes).
 
-## 1. Custom words
+## 1. Glossary
 
-| Recognition writes | SirSay writes |
-|---|---|
-| Circe, Cersei | SirSay |
+The glossary is the user's list of names and terms. It replaces the old custom words list: each old "when it hears X, write Y" rule became an entry. The built-in rule (Circe, Cersei become SirSay) is applied after the user's entries, so a user entry wins a tie.
 
-Whole words only, any letter case. This is an exact list, not fuzzy matching, so it runs even when the filler filter is off. A person who really means Circe or Cersei gets SirSay.
+**Entry.** `write` is the spelling to use, `heard` lists the spellings recognition produces for it (can be empty), `source` is `learned` (added by SirSay from a fix) or `manual` (typed by the user). `write` is unique, ignoring letter case, and at most 80 characters. `heard` is trimmed, de-duplicated ignoring case, and never holds the `write` spelling itself.
 
-The user can add their own rules ("when it hears X, write Y"). They follow the same matching, several spellings can be separated by commas, all rules apply in one pass with the longest spelling first, and a user rule wins over the built-in one.
+**Replacing.** Whole words only, any letter case, and a plural `s` or `'s` after the heard spelling stays after the new one ("Cerseis" becomes "SirSays"). A heard spelling of several words matches across any run of spaces. All entries apply in one pass with the longest heard spelling first, and replaced text is never scanned again, so applying twice gives the same text. It is an exact list, not fuzzy matching, so it runs even when the filler filter is off.
+
+**Where it applies.** Twice: on the recognized text before step 2, and again on the cleanup model's reply, because the model can respell a name back. A reply that looks like an answer is discarded and the text before the model is used.
+
+**Names line.** The cleanup prompt can carry up to 15 glossary names ("Names and terms the speaker uses, spell them exactly like this when they come up: A, B."), entries with heard spellings first, newest first. It is only a hint to the model, the replacing above is what is guaranteed. It costs prompt tokens on every model call, so keep it only while the stop-to-insert wait stays about the same (measured on the Flip4, see below).
+
+### Learning from a fix
+
+When the user edits a finished dictation (History Edit, or the Fix button on the card), the old and the new text are compared word by word. Each changed stretch of 1 to 3 words on the old side becomes a candidate rule "heard old, write new".
+
+A candidate is dropped when:
+
+- Either spelling is longer than 3 words or 40 characters, has no letter, or the two differ only in letter case or punctuation at the edges.
+- The two spellings are the same word apart from a plural `s` or `'s` ending they both carry. The shared ending is cut first and the rest is learned ("Cersei's" to "SirSay's" learns Cersei to SirSay).
+- The heard words are all common words ("the", "their", "a", "lot") and either it is a single word ("their" to "there"), or the new spelling does not look like a name, meaning no capital or digit after its first letter ("a lot" to "alot"). "side say" to "SirSay" is kept.
+- The pair is on the blocklist, or the heard spelling already has a rule.
+- It is only an insertion or a deletion, or the changed middle of the edit is so large that the word diff would be slow (over 250,000 word pairs).
+
+A learned rule is added silently, with `source` learned, and the screen offers **Undo**. If an entry for the new spelling exists, the heard spelling joins it and its source stays. Undo removes what the edit added and puts the pair on the blocklist.
+
+**Blocklist.** `blocked` holds `{heard, write}` pairs that are never learned again. A pair joins it on Undo, when a learned entry is deleted (one pair for each of its heard spellings), and when a heard spelling is removed from a learned entry. Deleting a manual entry blocks nothing.
+
+**Spoken corrections.** A spelled correction (section 3) also teaches the glossary: the word it replaced is the heard spelling and the spelled word the write, through the same filters. It is not learned from test audio, in a password field, or when the user chose "Use mine".
+
+### Stored shape
+
+One file, `glossary.json`, the same on both apps so it can be synced later:
+
+```json
+{
+  "version": 1,
+  "entries": [{ "write": "SirSay", "heard": ["Cersei"], "source": "learned" }],
+  "blocked": [{ "heard": "foo", "write": "Bar" }]
+}
+```
+
+A reader accepts a missing `heard`, `source` (manual), `blocked` and `version`, and ignores keys it does not know. A file that cannot be read is kept as `glossary.json.bad` and a new one starts. Mobile only: the first launch after this change reads the old words setting once, merges it into the file (same `write` joins its heard spellings), and then removes the setting.
 
 ## 2. Filler words and stutters
 

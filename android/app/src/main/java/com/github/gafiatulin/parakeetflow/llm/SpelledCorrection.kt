@@ -49,23 +49,36 @@ object SpelledCorrection {
             "this to was we were will with word you your"
         ).split(' ').toSet()
 
-    fun apply(text: String): String {
+    /** The text after the spoken corrections, and each wrong spelling the speaker corrected. */
+    data class Corrected(val text: String, val spellings: List<Pair<String, String>>)
+
+    private class Fix(val text: String, val heard: String?, val write: String?)
+
+    fun apply(text: String): String = correct(text).text
+
+    /**
+     * Like [apply], also returning each (heard, write) pair the speaker corrected, as the message
+     * wrote the wrong word, so they can be remembered as a rule instead of fixing this one message.
+     */
+    fun correct(text: String): Corrected {
         var result = text
         var from = 0
+        val spellings = mutableListOf<Pair<String, String>>()
         while (true) {
-            val match = CORRECTION.find(result, from) ?: return result
+            val match = CORRECTION.find(result, from) ?: return Corrected(result, spellings)
             val fixed = fix(result, match)
             if (fixed == null) {
                 from = match.range.first + 1
             } else {
-                result = fixed
+                result = fixed.text
+                if (fixed.heard != null && fixed.write != null) spellings += fixed.heard to fixed.write
                 from = 0
             }
         }
     }
 
     // Null when nothing in the message resembles the spelled word: then it was not a correction.
-    private fun fix(text: String, match: MatchResult): String? {
+    private fun fix(text: String, match: MatchResult): Fix? {
         val spelled = match.groupValues[5].filter { it.isLetter() }.lowercase()
         val before = text.substring(0, match.range.first)
         val after = text.substring(match.range.last + 1)
@@ -99,11 +112,20 @@ object SpelledCorrection {
 
         // The correction was cut out after a comma.
         var kept = listOf(before.trim().replace(Regex("[,;:]$"), "."), after.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+        var heard: String? = null
+        var write: String? = null
         if (wrong != null) {
             kept = Regex("""(?<!\p{L})$wrong(?!\p{L})""", RegexOption.IGNORE_CASE)
-                .replace(kept) { cased(spelled, it.value) }
+                .replace(kept) { word ->
+                    cased(spelled, word.value).also {
+                        if (heard == null) {
+                            heard = word.value
+                            write = it
+                        }
+                    }
+                }
         }
-        return kept
+        return Fix(kept, heard, write)
     }
 
     private fun resembles(word: String, spelled: String, atLeast: Double): Boolean {

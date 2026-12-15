@@ -1,7 +1,5 @@
 package com.github.gafiatulin.parakeetflow.core.model
 
-import com.github.gafiatulin.parakeetflow.core.util.WordRule
-
 data class UserSettings(
     val llmEnabled: Boolean = true,
     val fillerFilterEnabled: Boolean = true,
@@ -34,8 +32,7 @@ data class UserSettings(
     val mdContentMode: MdContentMode = MdContentMode.FINAL,
     val mdFrontmatter: Boolean = true,
     val audioExportEnabled: Boolean = false,
-    val audioFolderUri: String = "",
-    val customWords: List<WordRule> = emptyList()
+    val audioFolderUri: String = ""
 ) {
     val bubbleColors: BubbleColors
         get() = BubbleColors(bubbleColor, recordingColor, transcribingColor, wordsColor)

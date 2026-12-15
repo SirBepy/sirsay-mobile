@@ -37,7 +37,10 @@ class SelfTestReceiver : BroadcastReceiver() {
                     systemPrompt = File(dir, "selftest-prompt.txt").takeIf { it.exists() }?.readText(),
                     output = File(dir, "selftest-out.txt"),
                     settled = intent.getBooleanExtra("settled", false),
-                    pieceGapMs = intent.getLongExtra("gap", 0L)
+                    pieceGapMs = intent.getLongExtra("gap", 0L),
+                    // Comma separated, or "none" for no names line; absent means the user's glossary.
+                    names = intent.getStringExtra("names")?.split(',')?.map(String::trim)
+                        ?.filter { it.isNotEmpty() && it != "none" }
                 )
             }.onFailure { pipelineLog.add("selftest: unreadable text ${it.javaClass.simpleName}") }
             return

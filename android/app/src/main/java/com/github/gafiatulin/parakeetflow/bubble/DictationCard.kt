@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -139,6 +140,11 @@ fun DictationCard(
     onUseMine: () -> Unit,
     onClose: () -> Unit,
     onCancel: () -> Unit = {},
+    // Once the text is in: Fix opens it for correcting; [learned] says what a spoken spelling taught.
+    canFix: Boolean = false,
+    onFix: () -> Unit = {},
+    learned: String? = null,
+    onUndoLearned: () -> Unit = {},
     onToggleLines: () -> Unit = {},
     onDragStart: () -> Unit = {},
     onDrag: (Offset) -> Unit = {},
@@ -236,6 +242,13 @@ fun DictationCard(
                         )
                     }
                     AnimatedVisibility(
+                        visible = stage == CardStage.DONE && (canFix || learned != null),
+                        enter = fadeIn(tween(MORPH_MS)) + expandVertically(tween(MORPH_MS)),
+                        exit = fadeOut(tween(FADE_MS)) + shrinkVertically(tween(MORPH_MS))
+                    ) {
+                        DoneRow(canFix, onFix, learned, onUndoLearned, foreground, background)
+                    }
+                    AnimatedVisibility(
                         visible = working && slow,
                         enter = fadeIn(tween(MORPH_MS)) + expandVertically(tween(MORPH_MS)),
                         exit = fadeOut(tween(FADE_MS)) + shrinkVertically(tween(MORPH_MS))
@@ -298,6 +311,45 @@ private fun Modifier.liveLineGestures(
                 if (dragging) onDrag(delta)
                 change.consume()
             }
+        }
+    }
+}
+
+/** Under the finished text: what was learned from a spoken correction, with Undo, and Fix. */
+@Composable
+private fun DoneRow(
+    canFix: Boolean,
+    onFix: () -> Unit,
+    learned: String?,
+    onUndoLearned: () -> Unit,
+    foreground: Color,
+    background: Color
+) {
+    Row(
+        // The button's height, so the row does not grow when it appears.
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (learned != null) {
+            Text(
+                learned,
+                color = foreground,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            TextButton(
+                onClick = onUndoLearned,
+                colors = ButtonDefaults.textButtonColors(contentColor = foreground)
+            ) { Text("Undo") }
+        }
+        Spacer(Modifier.weight(1f))
+        if (canFix) {
+            Button(
+                onClick = onFix,
+                colors = ButtonDefaults.buttonColors(containerColor = foreground, contentColor = background)
+            ) { Text("Fix") }
         }
     }
 }

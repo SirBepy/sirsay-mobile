@@ -51,6 +51,20 @@ class HistoryRepositoryTest {
     }
 
     @Test
+    fun editingKeepsTheFirstTextAsWhatTheModelWrote() = runBlocking {
+        val repo = HistoryRepository(file)
+        repo.add(record(1).copy(cleanedText = "Cersei is here"))
+        val first = repo.edit("1", "SirSay is here")!!
+        assertEquals("Cersei is here", first.editedFrom)
+        // A second edit still points to the text before the first.
+        assertEquals("Cersei is here", repo.edit("1", "SirSay is there")!!.editedFrom)
+        val saved = reread().single()
+        assertEquals("SirSay is there", saved.cleanedText)
+        assertEquals("Cersei is here", saved.editedFrom)
+        assertEquals(null, repo.edit("missing", "x"))
+    }
+
+    @Test
     fun corruptFileIsKeptAside() = runBlocking {
         file.writeText("[{\"id\":")
         HistoryRepository(file).add(record(1))

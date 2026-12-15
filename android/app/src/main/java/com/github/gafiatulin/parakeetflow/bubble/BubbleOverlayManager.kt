@@ -1,6 +1,7 @@
 package com.github.gafiatulin.parakeetflow.bubble
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.VibrationEffect
@@ -34,6 +35,8 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.github.gafiatulin.parakeetflow.MainActivity
+import com.github.gafiatulin.parakeetflow.core.glossary.learnedMessage
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
 import com.github.gafiatulin.parakeetflow.core.model.BubbleColors
 import com.github.gafiatulin.parakeetflow.core.model.BubblePosition
@@ -53,6 +56,9 @@ class BubbleOverlayManager @Inject constructor() {
         private const val EDGE_MARGIN_PX = 16
         private const val CARD_SHADOW_DP = 12
         private const val RESULT_LINGER_MS = 1800L
+        // Long enough to reach Fix, or to read what was learned and take it back.
+        private const val FIX_LINGER_MS = 4000L
+        private const val LEARNED_LINGER_MS = 6000L
         private const val NOTICE_LINGER_MS = 3500L
         private const val NOTICE_SHRINK_DELAY_MS = 350L  // the card has morphed by then
         private const val BOTTOM_SAFE_MARGIN_DP = 64  // keep bubble above gesture nav area
@@ -410,7 +416,12 @@ class BubbleOverlayManager @Inject constructor() {
         if (preview.result.value == null || view == null) {
             closePreview(preview)
         } else {
-            view.postDelayed({ closePreview(preview) }, RESULT_LINGER_MS)
+            val linger = when {
+                preview.learned.value.isNotEmpty() -> LEARNED_LINGER_MS
+                preview.recordId.value != null -> FIX_LINGER_MS
+                else -> RESULT_LINGER_MS
+            }
+            view.postDelayed({ closePreview(preview) }, linger)
         }
     }
 
@@ -424,6 +435,19 @@ class BubbleOverlayManager @Inject constructor() {
         view.postDelayed(endNotice, NOTICE_LINGER_MS)
         syncCard()
         return true
+    }
+
+    /** Opens the app on the dictation's History entry, ready to correct. */
+    private fun openFix(recordId: String) {
+        val context = appContext ?: return
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(MainActivity.EXTRA_FIX_RECORD, recordId)
+        try {
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot open the app to fix a dictation", e)
+        }
     }
 
     private fun closePreview(preview: RewritePreview) {
@@ -518,6 +542,8 @@ class BubbleOverlayManager @Inject constructor() {
                 val preview = cardPreview.value
                 val raw = preview?.words?.collectAsState()?.value
                 val result = preview?.result?.collectAsState()?.value
+                val recordId = preview?.recordId?.collectAsState()?.value
+                val learned = preview?.learned?.collectAsState()?.value.orEmpty()
                 Box(
                     Modifier.fillMaxSize().padding(CARD_SHADOW_DP.dp),
                     contentAlignment = when {
@@ -539,6 +565,13 @@ class BubbleOverlayManager @Inject constructor() {
                             if (notice.value != null) endNotice.run() else preview?.let(::closePreview)
                         },
                         onCancel = { preview?.cancel() },
+                        canFix = recordId != null,
+                        onFix = {
+                            recordId?.let(::openFix)
+                            preview?.let(::closePreview)
+                        },
+                        learned = learnedMessage(learned),
+                        onUndoLearned = { preview?.undoLearned() },
                         onToggleLines = {
                             liveOneLine.value = !liveOneLine.value
                             syncCard()

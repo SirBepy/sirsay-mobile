@@ -1,5 +1,6 @@
 package com.github.gafiatulin.parakeetflow.orchestrator
 
+import com.github.gafiatulin.parakeetflow.core.glossary.LearnedWord
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -13,10 +14,27 @@ import kotlinx.coroutines.selects.select
  * [words] is null while transcribing, [result] is the finished rewrite and [useMine] completes
  * if the user keeps their own words.
  */
-class RewritePreview(val heard: String = "") {
+class RewritePreview(
+    val heard: String = "",
+    // Takes back what a spoken correction learned.
+    private val takeBack: (List<LearnedWord>) -> Unit = {}
+) {
     val words = MutableStateFlow<String?>(null)
     val result = MutableStateFlow<String?>(null)
     val useMine = CompletableDeferred<Unit>()
+
+    /** The History entry of this dictation once its text is in: what the card's Fix button opens. */
+    val recordId = MutableStateFlow<String?>(null)
+
+    /** What a spoken spelling correction in this dictation taught the glossary, offered with an Undo. */
+    val learned = MutableStateFlow<List<LearnedWord>>(emptyList())
+
+    fun undoLearned() {
+        val words = learned.value
+        if (words.isEmpty()) return
+        learned.value = emptyList()
+        takeBack(words)
+    }
 
     private val cancelled = CompletableDeferred<Unit>()
     private var sealed = false

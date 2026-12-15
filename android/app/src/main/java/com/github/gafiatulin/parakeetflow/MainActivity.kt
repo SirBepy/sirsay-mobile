@@ -31,6 +31,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,6 +51,7 @@ import com.github.gafiatulin.parakeetflow.viewmodel.AppViewModel
 import com.github.gafiatulin.parakeetflow.viewmodel.SettingsViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 
 /** The bottom tabs, left to right. The app opens on the middle one. */
@@ -82,7 +84,15 @@ private fun direction(from: String?, to: String?): Int {
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        /** The History entry to open for correcting, set by the card's Fix button. */
+        const val EXTRA_FIX_RECORD = "fix_record_id"
+    }
+
     private val navigationEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+    // Held until the History screen has shown it, because the screen may not exist yet.
+    private val fixRecord = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,6 +103,7 @@ class MainActivity : ComponentActivity() {
                 val navController = rememberNavController()
                 val current by navController.currentBackStackEntryAsState()
                 val route = current?.destination?.route
+                val fixRecordId by fixRecord.collectAsState()
 
                 LaunchedEffect(Unit) {
                     navigationEvents.collectLatest { destination ->
@@ -168,11 +179,13 @@ class MainActivity : ComponentActivity() {
                             HistoryScreen(
                                 onNavigateToPermissions = { open(SettingsGroup.PERMISSIONS.route) },
                                 onNavigateToModels = { open(SettingsGroup.MODELS.route) },
-                                appViewModel = appViewModel
+                                appViewModel = appViewModel,
+                                fixRecordId = fixRecordId,
+                                onFixShown = { fixRecord.value = null }
                             )
                         }
                         composable(Tab.WORDS.route) {
-                            WordsScreen(settingsViewModel)
+                            WordsScreen()
                         }
                         composable(SettingsGroup.LOOK.route) {
                             LookScreen(back, settingsViewModel)
@@ -217,6 +230,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNavigationIntent(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_FIX_RECORD)?.let {
+            fixRecord.value = it
+            navigationEvents.tryEmit(Tab.HISTORY.route)
+            // A later launch of the same intent (rotation, recents) must not open it again.
+            intent.removeExtra(EXTRA_FIX_RECORD)
+        }
         val destination = intent?.getStringExtra("navigate_to") ?: return
         navigationEvents.tryEmit(destination)
     }

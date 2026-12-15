@@ -1,6 +1,9 @@
 package com.github.gafiatulin.parakeetflow.llm
 
+import com.github.gafiatulin.parakeetflow.core.glossary.Glossary
+import com.github.gafiatulin.parakeetflow.core.glossary.namesLine
 import com.github.gafiatulin.parakeetflow.core.model.AppContext
+import com.github.gafiatulin.parakeetflow.core.util.CustomWords
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -19,7 +22,8 @@ class PromptBuilder @Inject constructor() {
     fun wrapTranscript(rawText: String): String =
         "<transcript>\n$rawText\n</transcript>"
 
-    fun buildSystemPrompt(appContext: AppContext, allowEmDashes: Boolean = false): String {
+    // [names] are the spellings of the user's glossary, so the model keeps them as they are.
+    fun buildSystemPrompt(appContext: AppContext, allowEmDashes: Boolean = false, names: List<String> = emptyList()): String {
         return buildString {
             appendLine(
                 "You are a text cleaner, not an assistant. The user message holds a voice " +
@@ -44,6 +48,7 @@ class PromptBuilder @Inject constructor() {
             appendLine("- Questions and greetings stay exactly what they are, only tidied")
             appendLine("- If the input is already clean, return it unchanged")
             if (!allowEmDashes) appendLine("- Never write em dashes or spaced en dashes; use a comma or a hyphen")
+            namesLine(names)?.let { appendLine(it) }
             appendLine()
             appendLine("Examples:")
             appendLine("<transcript>hello how are you</transcript>")
@@ -77,6 +82,17 @@ class PromptBuilder @Inject constructor() {
         if (words.any { it in NEEDS_CLEANUP }) return false
         if (words.zipWithNext().any { it == "to" to "do" }) return false
         return words.zipWithNext().none { (a, b) -> a == b }
+    }
+
+    /**
+     * The text to insert for a model [reply] to [rawText]: the reply when it is a cleaned
+     * version, else [rawText]. The user's words are applied to a reply again, because the model
+     * can respell a name back to what it heard.
+     */
+    fun chooseReply(rawText: String, reply: String?, glossary: Glossary): String = when {
+        reply.isNullOrBlank() -> rawText
+        looksLikeAnswer(rawText, reply) -> rawText
+        else -> CustomWords.apply(reply, glossary)
     }
 
     // True when the model replied to the transcript instead of cleaning it:

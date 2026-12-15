@@ -1,7 +1,10 @@
 package com.github.gafiatulin.parakeetflow
 
+import com.github.gafiatulin.parakeetflow.core.glossary.Glossary
+import com.github.gafiatulin.parakeetflow.core.glossary.GlossaryEntry
 import com.github.gafiatulin.parakeetflow.core.model.AppContext
 import com.github.gafiatulin.parakeetflow.llm.PromptBuilder
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,6 +38,37 @@ class PromptBuilderTest {
     fun `prompt ends with the last example`() {
         val prompt = promptBuilder.buildSystemPrompt(AppContext())
         assertTrue(prompt.trimEnd().endsWith("3. Book the flight"))
+    }
+
+    @Test
+    fun `the names line comes before the examples and only when there are names`() {
+        val without = promptBuilder.buildSystemPrompt(AppContext())
+        assertFalse(without.contains("Names and terms"))
+        val with = promptBuilder.buildSystemPrompt(AppContext(), names = listOf("SirSay", "Handy"))
+        assertTrue(with.contains("spell them exactly like this when they come up: SirSay, Handy."))
+        assertTrue(with.indexOf("Names and terms") < with.indexOf("Examples"))
+        assertTrue(with.trimEnd().endsWith("3. Book the flight"))
+    }
+
+    @Test
+    fun `the glossary is applied again to what the model wrote`() {
+        val glossary = Glossary(entries = listOf(GlossaryEntry("SirSay", listOf("Cersei"))))
+        // The model respelled the name the glossary had already fixed.
+        assertEquals(
+            "Open SirSay now.",
+            promptBuilder.chooseReply("open SirSay now", "Open Cersei now.", glossary)
+        )
+    }
+
+    @Test
+    fun `an answer or an empty reply falls back to the raw text`() {
+        val glossary = Glossary(entries = listOf(GlossaryEntry("SirSay", listOf("Cersei"))))
+        assertEquals("open SirSay", promptBuilder.chooseReply("open SirSay", null, glossary))
+        assertEquals("open SirSay", promptBuilder.chooseReply("open SirSay", "  ", glossary))
+        assertEquals(
+            "yeah",
+            promptBuilder.chooseReply("yeah", "Could you please clarify what you are asking? Are you looking for help?", glossary)
+        )
     }
 
     @Test

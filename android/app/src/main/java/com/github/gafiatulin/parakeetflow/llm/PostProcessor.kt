@@ -7,6 +7,7 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.github.gafiatulin.parakeetflow.core.glossary.GlossaryStore
 import com.github.gafiatulin.parakeetflow.core.model.AppContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +17,8 @@ import javax.inject.Singleton
 
 @Singleton
 class PostProcessor @Inject constructor(
-    private val promptBuilder: PromptBuilder
+    private val promptBuilder: PromptBuilder,
+    private val glossaryStore: GlossaryStore
 ) {
     companion object {
         private const val TAG = "PostProcessor"
@@ -92,7 +94,9 @@ class PostProcessor @Inject constructor(
         rawText: String,
         appContext: AppContext,
         allowEmDashes: Boolean = false,
-        promptOverride: String? = null
+        promptOverride: String? = null,
+        // Null means the names of the user's glossary; a test run can name its own.
+        names: List<String>? = null
     ): String = withContext(Dispatchers.IO) {
         if (!isInitialized || engine == null) {
             Log.w(TAG, "LLM not initialized, returning raw text")
@@ -104,7 +108,9 @@ class PostProcessor @Inject constructor(
         }
 
         try {
-            val systemPrompt = promptOverride ?: promptBuilder.buildSystemPrompt(appContext, allowEmDashes)
+            val glossary = glossaryStore.current()
+            val systemPrompt = promptOverride
+                ?: promptBuilder.buildSystemPrompt(appContext, allowEmDashes, names ?: glossary.names())
 
             val convConfig = ConversationConfig(
                 systemInstruction = Contents.of(systemPrompt),
@@ -132,16 +138,13 @@ class PostProcessor @Inject constructor(
                 }
             }
 
+            val chosen = promptBuilder.chooseReply(rawText, result, glossary)
             if (result.isNullOrBlank()) {
                 Log.w(TAG, "LLM timed out or returned empty, using raw text")
-                rawText
-            } else if (promptBuilder.looksLikeAnswer(rawText, result)) {
+            } else if (chosen === rawText) {
                 Log.w(TAG, "LLM answered instead of cleaning, using raw text")
-                rawText
-            } else {
-                Log.d(TAG, "LLM cleanup: '$rawText' -> '$result'")
-                result
             }
+            chosen
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

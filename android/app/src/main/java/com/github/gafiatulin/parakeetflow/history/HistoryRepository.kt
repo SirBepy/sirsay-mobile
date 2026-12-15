@@ -58,6 +58,21 @@ class HistoryRepository internal constructor(private val file: File) {
         if (loaded) save(updated)
     }
 
+    /** Replaces the entry's text with [text] (the user's correction), keeping what it first said. */
+    suspend fun edit(id: String, text: String): TranscriptionRecord? {
+        var edited: TranscriptionRecord? = null
+        locked {
+            if (!loaded) read()
+            val old = _records.value.firstOrNull { it.id == id } ?: return@locked
+            val record = old.copy(cleanedText = text, editedFrom = old.editedFrom ?: old.cleanedText)
+            val updated = _records.value.map { if (it.id == id) record else it }
+            _records.value = updated
+            if (loaded) save(updated)
+            edited = record
+        }
+        return edited
+    }
+
     suspend fun clear() = locked {
         _records.value = emptyList()
         file.delete()
