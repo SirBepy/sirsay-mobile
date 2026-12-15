@@ -220,10 +220,13 @@ data class Glossary(
             for (rule in rules) {
                 val end = matchAt(chars, i, rule.heard) ?: continue
                 // Already written this way (the cleanup pass runs apply a second time), so "Handy"
-                // to "Handy Pro" stays "Handy Pro".
+                // to "Handy Pro" stays "Handy Pro". Only when the new spelling is at least as long as
+                // what matched: "Cersei Lannister" to "Cersei" must still be shortened.
                 val written = rule.written
-                if (startsWith(chars, i, written) && (i + written.size >= chars.size || !isWordChar(chars[i + written.size]))) {
-                    out.append(written)
+                if (written.size >= end.heardEnd - i && startsWithIgnoreCase(chars, i, written) &&
+                    (i + written.size >= chars.size || !isWordChar(chars[i + written.size]))
+                ) {
+                    out.append(rule.write)
                     i += written.size
                     continue@scan
                 }
@@ -301,6 +304,12 @@ private fun isApostrophe(c: Char): Boolean = c == '\'' || c == '’'
 private fun startsWith(chars: CharArray, at: Int, prefix: CharArray): Boolean {
     if (at + prefix.size > chars.size) return false
     for (k in prefix.indices) if (chars[at + k] != prefix[k]) return false
+    return true
+}
+
+private fun startsWithIgnoreCase(chars: CharArray, at: Int, prefix: CharArray): Boolean {
+    if (at + prefix.size > chars.size) return false
+    for (k in prefix.indices) if (lower(chars[at + k]) != lower(prefix[k])) return false
     return true
 }
 

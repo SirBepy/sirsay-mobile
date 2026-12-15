@@ -95,6 +95,20 @@ class GlossaryTest {
     }
 
     @Test
+    fun `a shorter spelling still replaces a longer heard one`() {
+        val g = glossary(entry("Cersei", listOf("cersei lannister")))
+        assertEquals("Cersei spoke", g.apply("Cersei Lannister spoke"))
+        assertEquals("Cersei spoke", g.apply(g.apply("cersei lannister spoke")))
+    }
+
+    @Test
+    fun `an already written spelling in another case is not doubled`() {
+        val g = glossary(entry("Handy Pro", listOf("handy")))
+        assertEquals("Handy Pro", g.apply("handy Pro"))
+        assertEquals("Handy Pro", g.apply("HANDY PRO"))
+    }
+
+    @Test
     fun `an entry without heard spellings changes nothing`() {
         assertEquals("handy", glossary(entry("Handy", emptyList())).apply("handy"))
     }
