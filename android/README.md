@@ -113,7 +113,7 @@ Models are downloaded in-app from HuggingFace. No authentication required.
 | `POST_NOTIFICATIONS` | Foreground service notification |
 | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MICROPHONE` | Keep recording alive in background |
 | `VIBRATE` | Haptic feedback on record start/stop |
-| `INTERNET` | Model downloads, update check |
+| `INTERNET` | Model downloads, update check, and the optional cloud cleanup (off by default; text only) |
 | AccessibilityService | Read focused field, insert text, detect text fields |
 
 ## Tests
