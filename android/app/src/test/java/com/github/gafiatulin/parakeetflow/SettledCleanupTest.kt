@@ -154,6 +154,25 @@ class SettledCleanupTest {
     }
 
     @Test
+    fun a_spoken_line_break_ending_a_stretch_is_not_followed_by_a_space() = run {
+        val c = cleanup(this) { if (it == "Hello there.") "Hello there.\n\n" else "<$it>" }
+        c.onPiece("Hello there. Then more words follow here.")
+        assertEquals("Hello there.\n\n<Then more words follow here.>", c.finish("Hello there. Then more words follow here."))
+    }
+
+    @Test
+    fun a_stretch_that_is_only_a_line_break_is_kept_and_one_that_starts_with_one_gets_no_space() = run {
+        val c = cleanup(this) { if (it == "New line.") "\n" else "<$it>" }
+        c.onPiece("Hello there. New line.")
+        c.onPiece("Then more words follow here.")
+        assertEquals("<Hello there.>\n<Then more words follow here.>", c.finish("Hello there. New line. Then more words follow here."))
+        val d = cleanup(this) { if (it == "Everything is ready.") "\nEverything is ready." else "<$it>" }
+        d.onPiece("Hello there. Everything is ready.")
+        d.onPiece("Then we leave.")
+        assertEquals("<Hello there.>\nEverything is ready. <Then we leave.>", d.finish("Hello there. Everything is ready. Then we leave."))
+    }
+
+    @Test
     fun a_stretch_the_model_can_skip_is_not_sent_to_it() = run {
         val c = cleanup(this, skip = { it == "Hello there." })
         c.onPiece("Hello there. How are you.")

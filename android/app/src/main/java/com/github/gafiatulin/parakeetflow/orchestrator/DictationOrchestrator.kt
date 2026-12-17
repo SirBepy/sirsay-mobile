@@ -172,7 +172,13 @@ class DictationOrchestrator @Inject constructor(
                         scope = scope,
                         enabled = { true },
                         prepare = { prepareForCleanup(it, settings) },
-                        clean = { postProcessor.cleanup(it, AppContext(), settings.allowEmDashes, systemPrompt, names, allowCloud = false) }
+                        clean = {
+                            postProcessor.cleanup(
+                                it, AppContext(), settings.allowEmDashes, systemPrompt, names, allowCloud = false,
+                                lineBreaks = settings.spokenLineBreaks,
+                                trailingCommands = settings.pressEnterEnabled || settings.pressSendEnabled
+                            )
+                        }
                     )
                     lines.forEach {
                         cleanup.onPiece(it)
@@ -197,7 +203,11 @@ class DictationOrchestrator @Inject constructor(
                     val chosen = if (filtered == raw && promptBuilder.canSkipCleanup(raw)) {
                         corrected
                     } else {
-                        postProcessor.cleanup(corrected, AppContext(), settings.allowEmDashes, systemPrompt, names, allowCloud = false)
+                        postProcessor.cleanup(
+                            corrected, AppContext(), settings.allowEmDashes, systemPrompt, names, allowCloud = false,
+                            lineBreaks = settings.spokenLineBreaks,
+                            trailingCommands = settings.pressEnterEnabled || settings.pressSendEnabled
+                        )
                     }
                     val cleaned = if (settings.allowEmDashes) chosen else DashFilter.filter(chosen)
                     val millis = System.currentTimeMillis() - start
@@ -274,12 +284,23 @@ class DictationOrchestrator @Inject constructor(
         clean = { text ->
             initializeLlm()
             // Text spoken into a password box is never sent to the cloud.
-            cleanInCloudIfAllowed(text, AppContext(), preferencesDataStore.settings.first().allowEmDashes, allowCloud = !sawPassword)
+            cleanInCloudIfAllowed(text, AppContext(), preferencesDataStore.settings.first(), allowCloud = !sawPassword, lineBreaks = !sawPassword)
         }
     )
 
-    private suspend fun cleanInCloudIfAllowed(text: String, context: AppContext, allowEmDashes: Boolean, allowCloud: Boolean): String {
-        val outcome = postProcessor.cleanupOutcome(text, context, allowEmDashes, allowCloud = allowCloud)
+    // [lineBreaks] is off for a password box: nothing spoken into one is run as a command.
+    private suspend fun cleanInCloudIfAllowed(
+        text: String,
+        context: AppContext,
+        settings: UserSettings,
+        allowCloud: Boolean,
+        lineBreaks: Boolean
+    ): String {
+        val outcome = postProcessor.cleanupOutcome(
+            text, context, settings.allowEmDashes, allowCloud = allowCloud,
+            lineBreaks = lineBreaks && settings.spokenLineBreaks,
+            trailingCommands = lineBreaks && (settings.pressEnterEnabled || settings.pressSendEnabled)
+        )
         if (outcome.viaCloud) cloudUsed.set(true)
         return outcome.text
     }
@@ -530,7 +551,7 @@ class DictationOrchestrator @Inject constructor(
                             if (settled != null && settled.settledSpans > 0) {
                                 settled.finish(transcript.text)
                             } else {
-                                cleanInCloudIfAllowed(correctedText, appContext, settings.allowEmDashes, allowCloud = !appContext.isPassword)
+                                cleanInCloudIfAllowed(correctedText, appContext, settings, allowCloud = !appContext.isPassword, lineBreaks = !appContext.isPassword)
                             }
                         }
                         rewrite = pending

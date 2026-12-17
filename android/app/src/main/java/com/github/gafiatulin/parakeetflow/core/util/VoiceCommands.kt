@@ -62,8 +62,14 @@ object VoiceCommands {
      * "New line" and "new paragraph" become a line break and a blank line, but only as a clause of
      * their own (a sentence, or between commas): "I added a new line to the file" is left alone.
      */
-    fun lineBreaks(text: String): String {
-        val out = StringBuilder()
+    fun lineBreaks(text: String): String = cutAtBreaks(text).joinToString("") { it.text + it.breakAfter }
+
+    /** [text] up to a spoken line break, and the break ([breakAfter] is empty for the last stretch). */
+    class Stretch(val text: String, val breakAfter: String)
+
+    /** [text] cut where a line break is spoken (see [lineBreaks]); one stretch when there is none. */
+    fun cutAtBreaks(text: String): List<Stretch> {
+        val stretches = mutableListOf<Stretch>()
         var cursor = 0
         for (match in BREAK.findAll(text)) {
             if (match.range.first < cursor) continue
@@ -74,13 +80,21 @@ object VoiceCommands {
             val endsClause = after >= text.length || text[after] in CLAUSE_EDGE
             if (!startsClause || !endsClause) continue
             val left = text.substring(cursor, match.range.first).trimEnd(' ', '\t').trimEnd(',', ';', ':')
-            out.append(left)
-            out.append(if (match.groupValues[1].equals("line", ignoreCase = true)) "\n" else "\n\n")
+            val breakAfter = if (match.groupValues[1].equals("line", ignoreCase = true)) "\n" else "\n\n"
+            stretches += Stretch(left, breakAfter)
             // The stop that followed the command went with it.
             if (after < text.length && text[after] in CLAUSE_EDGE && text[after] != '\n') after++
             while (after < text.length && text[after] in " \t") after++
             cursor = after
         }
-        return out.append(text.substring(cursor)).toString()
+        return stretches + Stretch(text.substring(cursor), "")
+    }
+
+    /** The very last words "press send" or "press enter" as heard ([phrase]), and [body] before them. */
+    class Tail(val body: String, val phrase: String)
+
+    fun tail(text: String): Tail? {
+        val match = TAIL.find(text) ?: return null
+        return Tail(text.substring(0, match.range.first).trimEnd(), text.substring(match.range.first).trim())
     }
 }

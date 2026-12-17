@@ -159,10 +159,13 @@ class SettledCleanup(
     }
 
     // A list item must not swallow the sentence after it.
-    private fun join(parts: List<String>): String = parts.filter { it.isNotBlank() }.fold("") { text, part ->
+    // A part that is only a line break ("New line." spoken alone) is kept: it is not blank text.
+    private fun join(parts: List<String>): String = parts.filter { it.isNotBlank() || it.contains('\n') }.fold("") { text, part ->
         when {
             text.isEmpty() -> part
             LIST_LINE.containsMatchIn(text) -> "$text\n$part"
+            // A spoken line break at either side of a stretch already ends or starts the line.
+            text.endsWith('\n') || part.startsWith('\n') -> text + part
             else -> "$text $part"
         }
     }

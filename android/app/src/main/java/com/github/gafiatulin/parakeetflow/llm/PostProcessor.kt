@@ -101,17 +101,26 @@ class PostProcessor @Inject constructor(
         promptOverride: String? = null,
         // Null means the names of the user's glossary; a test run can name its own.
         names: List<String>? = null,
-        allowCloud: Boolean = !appContext.isPassword
-    ): String = cleanupOutcome(rawText, appContext, allowEmDashes, promptOverride, names, allowCloud).text
+        allowCloud: Boolean = !appContext.isPassword,
+        lineBreaks: Boolean = false,
+        trailingCommands: Boolean = false
+    ): String = cleanupOutcome(rawText, appContext, allowEmDashes, promptOverride, names, allowCloud, lineBreaks, trailingCommands).text
 
-    /** [cleanup], plus whether the optional cloud model (not the phone's) wrote the result. */
+    /**
+     * [cleanup], plus whether the optional cloud model (not the phone's) wrote the result.
+     * With [lineBreaks] a spoken "new line" or "new paragraph" is kept out of the model's hands
+     * (see [cleanKeepingCommands]); so is a trailing "press send" or "press enter" with
+     * [trailingCommands].
+     */
     suspend fun cleanupOutcome(
         rawText: String,
         appContext: AppContext,
         allowEmDashes: Boolean = false,
         promptOverride: String? = null,
         names: List<String>? = null,
-        allowCloud: Boolean = !appContext.isPassword
+        allowCloud: Boolean = !appContext.isPassword,
+        lineBreaks: Boolean = false,
+        trailingCommands: Boolean = false
     ): CleanupOutcome = withContext(Dispatchers.IO) {
         if (rawText.isBlank()) {
             return@withContext CleanupOutcome(rawText)
@@ -119,8 +128,10 @@ class PostProcessor @Inject constructor(
         val glossary = glossaryStore.current()
         val systemPrompt = promptOverride
             ?: promptBuilder.buildSystemPrompt(appContext, allowEmDashes, names ?: glossary.names())
-        router.run(rawText, systemPrompt, glossary, allowCloud) {
-            cleanLocally(rawText, systemPrompt, glossary)
+        cleanKeepingCommands(rawText, lineBreaks, promptBuilder::canSkipCleanup, trailingCommands) { part ->
+            router.run(part, systemPrompt, glossary, allowCloud) {
+                cleanLocally(part, systemPrompt, glossary)
+            }
         }
     }
 
