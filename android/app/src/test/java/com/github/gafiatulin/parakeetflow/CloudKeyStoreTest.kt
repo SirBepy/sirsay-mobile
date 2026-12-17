@@ -62,6 +62,24 @@ class CloudKeyStoreTest {
     }
 
     @Test
+    fun `a failed read is tried again instead of staying no key until restart`() = runBlocking {
+        var broken = true
+        val flaky = object : SecretCipher {
+            private val real = FakeCipher()
+            override fun encrypt(plain: ByteArray) = real.encrypt(plain)
+            override fun decrypt(sealed: ByteArray): ByteArray {
+                if (broken) throw IllegalStateException("keystore not ready")
+                return real.decrypt(sealed)
+            }
+        }
+        CloudKeyStore(file, FakeCipher()).save(fakeKey)
+        val store = CloudKeyStore(file, flaky)
+        assertNull(store.read())
+        broken = false
+        assertEquals(fakeKey, store.read())
+    }
+
+    @Test
     fun `clearing removes the file and the key`() = runBlocking {
         val store = store()
         store.save(fakeKey)

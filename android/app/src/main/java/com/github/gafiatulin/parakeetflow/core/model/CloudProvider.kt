@@ -43,7 +43,7 @@ data class CloudConfig(
         internal fun openAiEndpoint(baseUrl: String): String? {
             val base = baseUrl.trim().trimEnd('/')
             if (!base.startsWith("https://") || base.length <= "https://".length) return null
-            if (base.any { it.isWhitespace() }) return null
+            if (base.any { it.isWhitespace() } || '?' in base || '#' in base) return null
             return if (base.endsWith(CHAT_PATH)) base else base + CHAT_PATH
         }
     }

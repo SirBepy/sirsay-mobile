@@ -33,6 +33,7 @@ import com.github.gafiatulin.parakeetflow.service.DictationService
 import com.github.gafiatulin.parakeetflow.ui.component.ModelStatusCard
 import com.github.gafiatulin.parakeetflow.update.UpdateChecker
 import com.github.gafiatulin.parakeetflow.viewmodel.AppViewModel
+import com.github.gafiatulin.parakeetflow.viewmodel.CloudSaveResult
 import com.github.gafiatulin.parakeetflow.viewmodel.SettingsViewModel
 import com.github.gafiatulin.parakeetflow.viewmodel.SnippetsViewModel
 import kotlinx.coroutines.launch
@@ -316,6 +317,7 @@ fun CloudSettingsPage(onBack: () -> Unit, settingsViewModel: SettingsViewModel) 
             text = {
                 Text(
                     "The words you dictate (text only, never audio) will be sent to ${saved.provider.label} " +
+                        "(${saved.endpoint?.substringAfter("://")?.substringBefore('/') ?: "no address"}) " +
                         "to be cleaned up. Their privacy terms apply to that text. Text typed into password " +
                         "fields is never sent. If the service is slow or fails, SirSay cleans the text on " +
                         "the phone instead."
@@ -366,6 +368,8 @@ fun CloudSettingsPage(onBack: () -> Unit, settingsViewModel: SettingsViewModel) 
                             if (option == CloudProvider.ANTHROPIC && model.isBlank()) {
                                 model = CloudProvider.DEFAULT_ANTHROPIC_MODEL
                             }
+                            // A Claude model name means nothing to another service.
+                            if (option == CloudProvider.OPENAI_COMPATIBLE && model.startsWith("claude")) model = ""
                         },
                         shape = SegmentedButtonDefaults.itemShape(index = index, count = CloudProvider.entries.size)
                     ) { Text(option.label, maxLines = 1, softWrap = false) }
@@ -409,9 +413,15 @@ fun CloudSettingsPage(onBack: () -> Unit, settingsViewModel: SettingsViewModel) 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = {
                     scope.launch {
-                        val ok = settingsViewModel.saveCloud(provider, baseUrl, model, newKey)
-                        message = if (ok) "Saved" else "That key has spaces or odd characters"
-                        if (ok) newKey = ""
+                        val result = settingsViewModel.saveCloud(provider, baseUrl, model, newKey)
+                        message = when (result) {
+                            CloudSaveResult.SAVED -> "Saved"
+                            CloudSaveResult.SAVED_TURNED_OFF ->
+                                "Saved. The address changed, so cloud cleanup is off. Enter the key again and turn it on"
+                            CloudSaveResult.BAD_KEY -> "That key has spaces or odd characters"
+                            CloudSaveResult.FAILED -> "Could not store the key on this phone"
+                        }
+                        if (result == CloudSaveResult.SAVED || result == CloudSaveResult.SAVED_TURNED_OFF) newKey = ""
                     }
                 }) { Text("Save") }
                 OutlinedButton(

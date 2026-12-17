@@ -103,6 +103,17 @@ class CloudCleanupClient(private val transport: CloudTransport) {
             }
         }.getOrNull()
 
+        /** True when the model stopped at its length limit, so its reply is only the start of the text. */
+        internal fun isTruncated(provider: CloudProvider, body: String): Boolean = runCatching {
+            val root = JSON.parseToJsonElement(body).jsonObject
+            when (provider) {
+                CloudProvider.ANTHROPIC -> root["stop_reason"]?.jsonPrimitive?.contentOrNull == "max_tokens"
+                CloudProvider.OPENAI_COMPATIBLE ->
+                    root["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("finish_reason")
+                        ?.jsonPrimitive?.contentOrNull == "length"
+            }
+        }.getOrDefault(false)
+
         /** A hint for the Test button; the body of the reply is never shown. */
         fun describeStatus(status: Int) = when (status) {
             401, 403 -> "The key was refused (HTTP $status)"
@@ -116,6 +127,7 @@ class CloudCleanupClient(private val transport: CloudTransport) {
     suspend fun complete(config: CloudConfig, key: String, systemPrompt: String, userMessage: String): String {
         val reply = transport.post(buildRequest(config, key, systemPrompt, userMessage))
         if (reply.code !in 200..299) throw CloudException(reply.code, describeStatus(reply.code))
+        if (isTruncated(config.provider, reply.body)) throw CloudException(reply.code, "The reply was cut short")
         return parseReply(config.provider, reply.body)?.takeIf { it.isNotBlank() }
             ?: throw CloudException(reply.code, "The reply had no text")
     }

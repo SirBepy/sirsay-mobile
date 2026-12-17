@@ -106,10 +106,13 @@ class CloudKeyStore internal constructor(
         if (loaded) return cached
         return locked {
             if (!loaded) {
-                cached = runCatching {
+                val result = runCatching {
                     if (file.exists()) String(cipher.decrypt(file.readBytes()), Charsets.UTF_8) else null
-                }.getOrNull()
-                loaded = true
+                }
+                // A failed read is not remembered: the Keystore can be briefly unavailable, and a
+                // cached "no key" would last until the app restarts.
+                cached = result.getOrNull()
+                loaded = result.isSuccess
             }
             cached
         }
@@ -139,7 +142,8 @@ class CloudKeyStore internal constructor(
 
     suspend fun clear() {
         locked {
-            file.delete()
+            // If the file cannot be deleted, an empty one still cannot be decrypted back into the key.
+            if (!file.delete() && file.exists()) runCatching { file.writeBytes(ByteArray(0)) }
             cached = null
             loaded = true
         }

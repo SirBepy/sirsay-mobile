@@ -11,10 +11,13 @@ import com.github.gafiatulin.parakeetflow.llm.cloud.CloudKeyStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+enum class CloudSaveResult { SAVED, SAVED_TURNED_OFF, BAD_KEY, FAILED }
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -124,13 +127,23 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesDataStore.setCloudCleanupEnabled(enabled) }
     }
 
-    /** Saves the target, and the key when [newKey] is not blank. Returns false for a key a header cannot carry. */
-    suspend fun saveCloud(provider: CloudProvider, baseUrl: String, model: String, newKey: String): Boolean {
+    /** Saves the target, and the key when [newKey] is not blank. */
+    suspend fun saveCloud(provider: CloudProvider, baseUrl: String, model: String, newKey: String): CloudSaveResult {
         _cloudTestResult.value = null
-        if (newKey.isNotBlank() && !cloudKeyStore.save(newKey)) return false
+        if (newKey.isNotBlank()) {
+            if (!CloudKeyStore.isUsableKey(newKey.trim())) return CloudSaveResult.BAD_KEY
+            if (!cloudKeyStore.save(newKey)) return CloudSaveResult.FAILED
+        }
+        val before = preferencesDataStore.settings.first().cloudConfig
         preferencesDataStore.setCloudTarget(provider, baseUrl, model)
         _hasCloudKey.value = cloudKeyStore.has()
-        return true
+        // The saved key must not follow a new address the user has not agreed to send text to.
+        val after = preferencesDataStore.settings.first().cloudConfig
+        if (newKey.isBlank() && before.enabled && before.endpoint != after.endpoint) {
+            preferencesDataStore.setCloudCleanupEnabled(false)
+            return CloudSaveResult.SAVED_TURNED_OFF
+        }
+        return CloudSaveResult.SAVED
     }
 
     fun removeCloudKey() {

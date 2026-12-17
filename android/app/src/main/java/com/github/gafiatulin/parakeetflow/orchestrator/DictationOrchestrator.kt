@@ -435,6 +435,8 @@ class DictationOrchestrator @Inject constructor(
         // Read now: the user may be in another app by the time a slow dictation is given up.
         val stoppedIn = runCatching { contextReader.readCurrentContext() }.getOrNull()
         val spokenIntoPassword = sawPassword || stoppedIn?.isPassword == true
+        // The settled cleanup's tail runs after this, and it must see a password box found only now.
+        if (spokenIntoPassword) sawPassword = true
         // The card keeps showing these while the full transcript is worked on.
         val heard = if (spokenIntoPassword) "" else serviceBridge.liveWords.value.orEmpty()
         val session = chunkSession
@@ -632,7 +634,7 @@ class DictationOrchestrator @Inject constructor(
                         // Pieces finished after stop can be more than the live words.
                         val pieces = CustomWords.apply(session?.textSoFar.orEmpty(), glossaryStore.current())
                         val longest = if (pieces.length > transcribed.length) pieces else transcribed
-                        keepCancelled(longest, stoppedIn?.appLabel.orEmpty(), audioMillis)
+                        keepCancelled(longest, stoppedIn?.appLabel.orEmpty(), audioMillis, cloudUsed.get())
                     }
                 }
 
@@ -685,7 +687,7 @@ class DictationOrchestrator @Inject constructor(
     }
 
     /** A cancelled dictation is not typed anywhere, but History can still give it back. */
-    private suspend fun keepCancelled(text: String, appLabel: String, audioMillis: Long) {
+    private suspend fun keepCancelled(text: String, appLabel: String, audioMillis: Long, cloudCleaned: Boolean) {
         if (text.isBlank()) return
         historyRepository.add(
             TranscriptionRecord(
@@ -695,7 +697,8 @@ class DictationOrchestrator @Inject constructor(
                 cleanedText = text,
                 appContext = appLabel,
                 timestampMillis = System.currentTimeMillis(),
-                durationMillis = audioMillis
+                durationMillis = audioMillis,
+                cloudCleaned = cloudCleaned
             )
         )
     }

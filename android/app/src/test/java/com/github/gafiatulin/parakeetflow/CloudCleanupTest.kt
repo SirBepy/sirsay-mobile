@@ -173,6 +173,23 @@ class CloudCleanupTest {
     }
 
     @Test
+    fun `a reply cut at the length limit falls back to the local cleanup`() {
+        val anthropic = CloudReply(200, """{"stop_reason":"max_tokens","content":[{"type":"text","text":"I went to"}]}""")
+        assertEquals("LOCAL", run(router(FakeTransport { anthropic })).first)
+        val openAi = CloudReply(200, """{"choices":[{"finish_reason":"length","message":{"content":"I went to"}}]}""")
+        val config = CloudConfig(true, CloudProvider.OPENAI_COMPATIBLE, "https://example.test/v1", "m")
+        assertEquals("LOCAL", run(router(FakeTransport { openAi }, config = config)).first)
+    }
+
+    @Test
+    fun `a base address with a query string sends nothing`() {
+        val transport = FakeTransport { anthropicOk() }
+        val config = CloudConfig(true, CloudProvider.OPENAI_COMPATIBLE, "https://example.test/v1?x=1", "m")
+        assertEquals("LOCAL", run(router(transport, config = config)).first)
+        assertTrue(transport.requests.isEmpty())
+    }
+
+    @Test
     fun `failures are logged without the text, the key or the reply`() {
         val log = mutableListOf<String>()
         val transport = FakeTransport { CloudReply(401, "secret reply body $fakeKey") }
