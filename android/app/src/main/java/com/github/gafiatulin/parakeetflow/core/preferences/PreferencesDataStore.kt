@@ -51,6 +51,9 @@ class PreferencesDataStore @Inject constructor(
         val CUSTOM_WORDS = stringPreferencesKey("custom_words")
         val BUBBLE_CONTROLS_BESIDE = booleanPreferencesKey("bubble_controls_beside")
         val LIVE_WORDS_ONE_LINE = booleanPreferencesKey("live_words_one_line")
+        val SPOKEN_LINE_BREAKS = booleanPreferencesKey("spoken_line_breaks")
+        val PRESS_ENTER_ENABLED = booleanPreferencesKey("press_enter_enabled")
+        val PRESS_SEND_ENABLED = booleanPreferencesKey("press_send_enabled")
         val MD_EXPORT_ENABLED = booleanPreferencesKey("md_export_enabled")
         val EXPORT_FOLDER_URI = stringPreferencesKey("export_folder_uri")
         val MD_CONTENT_MODE = stringPreferencesKey("md_content_mode")
@@ -86,6 +89,9 @@ class PreferencesDataStore @Inject constructor(
             bubbleControlsBeside = prefs[Keys.BUBBLE_CONTROLS_BESIDE] ?: true,
             // One default, shared with UserSettings, so a user who never chose gets the same as a fresh object.
             liveWordsOneLine = prefs[Keys.LIVE_WORDS_ONE_LINE] ?: UserSettings().liveWordsOneLine,
+            spokenLineBreaks = prefs[Keys.SPOKEN_LINE_BREAKS] ?: UserSettings().spokenLineBreaks,
+            pressEnterEnabled = prefs[Keys.PRESS_ENTER_ENABLED] ?: UserSettings().pressEnterEnabled,
+            pressSendEnabled = prefs[Keys.PRESS_SEND_ENABLED] ?: UserSettings().pressSendEnabled,
             mdExportEnabled = prefs[Keys.MD_EXPORT_ENABLED] ?: false,
             exportFolderUri = prefs[Keys.EXPORT_FOLDER_URI] ?: "",
             mdContentMode = prefs[Keys.MD_CONTENT_MODE]
@@ -185,6 +191,18 @@ class PreferencesDataStore @Inject constructor(
 
     suspend fun setLiveWordsOneLine(oneLine: Boolean) {
         context.dataStore.edit { it[Keys.LIVE_WORDS_ONE_LINE] = oneLine }
+    }
+
+    suspend fun setSpokenLineBreaks(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SPOKEN_LINE_BREAKS] = enabled }
+    }
+
+    suspend fun setPressEnterEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PRESS_ENTER_ENABLED] = enabled }
+    }
+
+    suspend fun setPressSendEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PRESS_SEND_ENABLED] = enabled }
     }
 
     suspend fun setMdExportEnabled(enabled: Boolean) {

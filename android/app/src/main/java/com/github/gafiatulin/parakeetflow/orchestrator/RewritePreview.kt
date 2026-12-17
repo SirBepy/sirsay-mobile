@@ -7,6 +7,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.selects.select
 
 /**
@@ -35,6 +36,18 @@ class RewritePreview(
         learned.value = emptyList()
         takeBack(words)
     }
+
+    /** True while a spoken "press send" waits for its last moment, with a Cancel on the card. */
+    val sending = MutableStateFlow(false)
+    private val sendCancelled = CompletableDeferred<Unit>()
+
+    fun cancelSend() {
+        sendCancelled.complete(Unit)
+    }
+
+    /** Waits [millis] for the user to cancel the send; true when nobody did. */
+    suspend fun waitToSend(millis: Long): Boolean =
+        withTimeoutOrNull(millis) { sendCancelled.await() } == null
 
     private val cancelled = CompletableDeferred<Unit>()
     private var sealed = false

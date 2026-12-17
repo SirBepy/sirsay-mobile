@@ -8,9 +8,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.github.gafiatulin.parakeetflow.core.preferences.PreferencesDataStore
+import com.github.gafiatulin.parakeetflow.insertion.enterStep
 import com.github.gafiatulin.parakeetflow.model.ModelManager
 import com.github.gafiatulin.parakeetflow.orchestrator.PipelineLog
 import dagger.hilt.android.AndroidEntryPoint
@@ -118,6 +120,42 @@ class ParakeetAccessibilityService : AccessibilityService() {
             serviceBridge.updateTextFieldFocused(isTextField, nodeId)
         } catch (e: Exception) {
             Log.w(TAG, "Focus check failed", e)
+        }
+    }
+
+    /**
+     * Names the field that has the keyboard, so a delayed key press can tell the user moved to
+     * another one. Null when no field is being typed into.
+     */
+    fun focusedFieldKey(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        val method = inputMethod?.takeIf { it.currentInputStarted } ?: return null
+        val editor = method.currentInputEditorInfo ?: return null
+        return "${editor.packageName}:${editor.fieldId}:${editor.fieldName}"
+    }
+
+    /**
+     * Presses Enter in the field that has the keyboard, or its Send action when [send] is set
+     * (see [enterStep]). False when nothing could be pressed.
+     */
+    fun pressEnter(send: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val method = inputMethod?.takeIf { it.currentInputStarted } ?: return false
+        val editor = method.currentInputEditorInfo ?: return false
+        val connection = method.currentInputConnection ?: return false
+        return try {
+            val action = enterStep(editor.imeOptions, send)
+            // The accessibility connection reports nothing back, so a press that raised no error counts.
+            if (action != null) {
+                connection.performEditorAction(action)
+            } else {
+                connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Enter press failed", e)
+            false
         }
     }
 

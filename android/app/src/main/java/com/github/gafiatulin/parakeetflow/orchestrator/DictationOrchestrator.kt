@@ -8,6 +8,11 @@ import com.github.gafiatulin.parakeetflow.audio.SileroVadSegmenter
 import com.github.gafiatulin.parakeetflow.audio.SpeechActivityDetector
 import com.github.gafiatulin.parakeetflow.context.ContextReader
 import com.github.gafiatulin.parakeetflow.core.glossary.GlossaryStore
+import com.github.gafiatulin.parakeetflow.core.snippets.SnippetStore
+import com.github.gafiatulin.parakeetflow.core.util.CommandOptions
+import com.github.gafiatulin.parakeetflow.core.util.SpokenCommands
+import com.github.gafiatulin.parakeetflow.core.util.TrailingAction
+import com.github.gafiatulin.parakeetflow.core.util.VoiceCommands
 import com.github.gafiatulin.parakeetflow.core.model.AppContext
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
 import com.github.gafiatulin.parakeetflow.core.model.UserSettings
@@ -31,6 +36,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -85,6 +91,7 @@ class DictationOrchestrator @Inject constructor(
     private val preferencesDataStore: com.github.gafiatulin.parakeetflow.core.preferences.PreferencesDataStore,
     private val feedbackManager: FeedbackManager,
     private val glossaryStore: GlossaryStore,
+    private val snippetStore: SnippetStore,
     private val transcriptExporter: TranscriptExporter,
     private val vadSegmenter: SileroVadSegmenter,
     private val pipelineLog: PipelineLog
@@ -92,6 +99,12 @@ class DictationOrchestrator @Inject constructor(
     companion object {
         private const val TAG = "DictationOrchestrator"
         private const val ERROR_DISPLAY_DURATION_MS = 2000L
+
+        // How long a spoken "press send" can still be cancelled once the text is in.
+        internal const val SEND_DELAY_MS = 1500L
+
+        // Lets the typed text reach the field before the key press does.
+        private const val ENTER_DELAY_MS = 150L
     }
 
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -101,6 +114,9 @@ class DictationOrchestrator @Inject constructor(
     private var chunkSession: ChunkTranscriptionSession? = null
     private var settledCleanup: SettledCleanup? = null
     private var isTestRecording = false
+
+    // A spoken "press send" or "press enter" waiting to be pressed.
+    private var trailingKey: Job? = null
 
     // The stopped dictation that is still being worked on.
     private var processing: RewritePreview? = null
@@ -302,6 +318,9 @@ class DictationOrchestrator @Inject constructor(
             return
         }
 
+        // Recording again means the user moved on: a key press still waiting would land in the new field.
+        trailingKey?.cancel()
+        trailingKey = null
         try {
             isRecording = true
             serviceBridge.updatePhase(AppPhase.RECORDING)
@@ -508,13 +527,32 @@ class DictationOrchestrator @Inject constructor(
                     } else {
                         correctedText
                     }
-                    val cleanedText = if (settings.allowEmDashes) chosenText else DashFilter.filter(chosenText)
+                    val dashed = if (settings.allowEmDashes) chosenText else DashFilter.filter(chosenText)
+                    // Text for a password box is typed exactly as heard: no command or snippet runs there.
+                    val spoken = if (appContext.isPassword) {
+                        SpokenCommands(dashed)
+                    } else {
+                        VoiceCommands.process(
+                            dashed,
+                            CommandOptions(settings.pressSendEnabled, settings.pressEnterEnabled, settings.spokenLineBreaks),
+                            snippetStore.current()
+                        )
+                    }
+                    // Only a command was spoken: nothing to type, but the key is still pressed.
+                    val commandOnly = spoken.text.isBlank() && spoken.action != TrailingAction.NONE
+                    val cleanedText = spoken.text
                     val llmMillis = System.currentTimeMillis() - llmStart
                     // From here Cancel does nothing; if it came first, nothing is shown or typed.
                     if (!preview.seal()) awaitCancellation()
                     // The card shows the text for a moment after it is inserted, with Fix.
                     val recordId = UUID.randomUUID().toString()
-                    if (!appContext.isPassword && cleanedText.isNotBlank()) {
+                    if (commandOnly) {
+                        preview.result.value = if (spoken.action == TrailingAction.SEND) {
+                            VoiceCommands.SEND_PHRASE
+                        } else {
+                            VoiceCommands.ENTER_PHRASE
+                        }
+                    } else if (!appContext.isPassword && cleanedText.isNotBlank()) {
                         // A spoken spelling is remembered as a rule, unless the user kept their own words,
                         // and never from test audio, which must not touch the user's glossary.
                         if (!isTest && !keptMine && corrected.spellings.isNotEmpty()) {
@@ -530,11 +568,25 @@ class DictationOrchestrator @Inject constructor(
                     if (isTest) pipelineLog.add("raw=[$rawText] cleaned=[$cleanedText]")
 
                     // 6. Insert text at the cursor
+                    // Set before the card lets go of the preview, so it stays up for the countdown.
+                    preview.sending.value = spoken.action == TrailingAction.SEND
                     serviceBridge.hideRewritePreview(preview)
                     serviceBridge.updatePhase(AppPhase.INSERTING)
-                    val inserted = textInserter.insert(cleanedText, sensitive = appContext.isPassword)
-                    insertNotice(cleanedText, inserted, appContext.isPassword)
-                        ?.let(serviceBridge::showNotice)
+                    val inserted = if (commandOnly) {
+                        InsertResult.INSERTED
+                    } else {
+                        textInserter.insert(cleanedText, sensitive = appContext.isPassword)
+                    }
+                    if (!commandOnly) {
+                        insertNotice(cleanedText, inserted, appContext.isPassword)
+                            ?.let(serviceBridge::showNotice)
+                    }
+                    // A key is never pressed after text that did not get in.
+                    if (spoken.action != TrailingAction.NONE && inserted == InsertResult.INSERTED) {
+                        pressAfterInsert(spoken.action, preview)
+                    } else {
+                        preview.sending.value = false
+                    }
 
                     // 7. Save to history
                     val record = TranscriptionRecord(
@@ -587,6 +639,35 @@ class DictationOrchestrator @Inject constructor(
                 rewrite?.cancel()
                 serviceBridge.hideRewritePreview(preview)
                 if (processing === preview) processing = null
+            }
+        }
+    }
+
+    /**
+     * Presses Enter, or Send after a countdown the card can cancel, in the field the text went into.
+     * The press is dropped when the keyboard has moved to another field in the meantime.
+     */
+    private fun pressAfterInsert(action: TrailingAction, preview: RewritePreview) {
+        val send = action == TrailingAction.SEND
+        val field = serviceBridge.accessibilityService?.focusedFieldKey()
+        trailingKey?.cancel()
+        trailingKey = scope.launch {
+            try {
+                if (send) {
+                    if (!preview.waitToSend(SEND_DELAY_MS)) {
+                        pipelineLog.add("trailing: send cancelled")
+                        return@launch
+                    }
+                } else {
+                    delay(ENTER_DELAY_MS)
+                }
+                val service = serviceBridge.accessibilityService
+                val pressed = field != null && service != null && service.focusedFieldKey() == field &&
+                    service.pressEnter(send)
+                pipelineLog.add("trailing: ${if (send) "send" else "enter"} pressed=$pressed")
+                if (!pressed) serviceBridge.showNotice(if (send) "Could not send it there" else "Could not press Enter there")
+            } finally {
+                preview.sending.value = false
             }
         }
     }

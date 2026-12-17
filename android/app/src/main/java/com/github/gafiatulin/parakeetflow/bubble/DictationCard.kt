@@ -145,6 +145,9 @@ fun DictationCard(
     onFix: () -> Unit = {},
     learned: String? = null,
     onUndoLearned: () -> Unit = {},
+    // A spoken "press send" is about to be pressed; any tap on the card stops it.
+    sending: Boolean = false,
+    onCancelSend: () -> Unit = {},
     onToggleLines: () -> Unit = {},
     onDragStart: () -> Unit = {},
     onDrag: (Offset) -> Unit = {},
@@ -205,7 +208,7 @@ fun DictationCard(
                         // The finished text is only there to be read, so a tap clears it.
                         .clickable(
                             enabled = stage == CardStage.DONE || stage == CardStage.NOTICE,
-                            onClick = onClose
+                            onClick = if (sending) onCancelSend else onClose
                         )
                         // The live words are tapped to switch between one line and several, and
                         // dragged to move the bubble they belong to.
@@ -242,11 +245,11 @@ fun DictationCard(
                         )
                     }
                     AnimatedVisibility(
-                        visible = stage == CardStage.DONE && (canFix || learned != null),
+                        visible = stage == CardStage.DONE && (canFix || learned != null || sending),
                         enter = fadeIn(tween(MORPH_MS)) + expandVertically(tween(MORPH_MS)),
                         exit = fadeOut(tween(FADE_MS)) + shrinkVertically(tween(MORPH_MS))
                     ) {
-                        DoneRow(canFix, onFix, learned, onUndoLearned, foreground, background)
+                        DoneRow(canFix, onFix, learned, onUndoLearned, sending, onCancelSend, foreground, background)
                     }
                     AnimatedVisibility(
                         visible = working && slow,
@@ -322,6 +325,8 @@ private fun DoneRow(
     onFix: () -> Unit,
     learned: String?,
     onUndoLearned: () -> Unit,
+    sending: Boolean,
+    onCancelSend: () -> Unit,
     foreground: Color,
     background: Color
 ) {
@@ -330,6 +335,16 @@ private fun DoneRow(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (sending) {
+            // Replaces Fix for the moment the send can still be stopped.
+            Text("Sending...", color = foreground, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.weight(1f))
+            Button(
+                onClick = onCancelSend,
+                colors = ButtonDefaults.buttonColors(containerColor = foreground, contentColor = background)
+            ) { Text("Cancel send") }
+            return@Row
+        }
         if (learned != null) {
             Text(
                 learned,

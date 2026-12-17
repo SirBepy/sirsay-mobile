@@ -88,6 +88,18 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesDataStore.setBubbleControlsBeside(beside) }
     }
 
+    fun setSpokenLineBreaks(enabled: Boolean) {
+        viewModelScope.launch { preferencesDataStore.setSpokenLineBreaks(enabled) }
+    }
+
+    fun setPressEnterEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesDataStore.setPressEnterEnabled(enabled) }
+    }
+
+    fun setPressSendEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesDataStore.setPressSendEnabled(enabled) }
+    }
+
     fun setMdExportEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesDataStore.setMdExportEnabled(enabled) }
     }

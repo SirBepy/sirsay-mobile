@@ -203,6 +203,12 @@ class MainActivity : ComponentActivity() {
                         composable(SettingsGroup.PROCESSING.route) {
                             ProcessingSettingsPage(back, appViewModel, settingsViewModel)
                         }
+                        composable(SettingsGroup.VOICE.route) {
+                            VoiceSettingsPage(back, onOpenSnippets = { open("snippets") }, settingsViewModel)
+                        }
+                        composable("snippets") {
+                            SnippetsScreen(back)
+                        }
                         composable(SettingsGroup.EXPORT.route) {
                             ExportSettingsPage(back, settingsViewModel)
                         }

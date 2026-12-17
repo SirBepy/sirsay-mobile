@@ -26,6 +26,10 @@ data class UserSettings(
     val bubbleControlsBeside: Boolean = true,
     // The words shown while recording: one line, or a card of up to four.
     val liveWordsOneLine: Boolean = true,
+    // Spoken commands. Both key presses are off until chosen: a stray one sends a message.
+    val spokenLineBreaks: Boolean = true,
+    val pressEnterEnabled: Boolean = false,
+    val pressSendEnabled: Boolean = false,
     // Transcript export
     val mdExportEnabled: Boolean = false,
     val exportFolderUri: String = "",

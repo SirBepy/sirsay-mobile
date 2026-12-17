@@ -7,25 +7,30 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.github.gafiatulin.parakeetflow.BuildConfig
 import com.github.gafiatulin.parakeetflow.core.model.AsrModel
 import com.github.gafiatulin.parakeetflow.core.model.MdContentMode
 import com.github.gafiatulin.parakeetflow.core.model.ModelStatus
+import com.github.gafiatulin.parakeetflow.core.util.VoiceCommands
 import com.github.gafiatulin.parakeetflow.service.DictationService
 import com.github.gafiatulin.parakeetflow.ui.component.ModelStatusCard
 import com.github.gafiatulin.parakeetflow.update.UpdateChecker
 import com.github.gafiatulin.parakeetflow.viewmodel.AppViewModel
 import com.github.gafiatulin.parakeetflow.viewmodel.SettingsViewModel
+import com.github.gafiatulin.parakeetflow.viewmodel.SnippetsViewModel
 import kotlinx.coroutines.launch
 
 /** Top bar with back, plus a scrolling body. */
@@ -273,6 +278,50 @@ fun ProcessingSettingsPage(
             description = "When off, they become commas or hyphens",
             checked = settings.allowEmDashes,
             onCheckedChange = { settingsViewModel.setAllowEmDashes(it) }
+        )
+    }
+}
+
+/** What the end of a dictation can do: line breaks, Enter, Send, and the snippets. */
+@Composable
+fun VoiceSettingsPage(
+    onBack: () -> Unit,
+    onOpenSnippets: () -> Unit,
+    settingsViewModel: SettingsViewModel,
+    snippetsViewModel: SnippetsViewModel = hiltViewModel()
+) {
+    val settings by settingsViewModel.settings.collectAsState()
+    val snippetCount = snippetsViewModel.snippets.collectAsState().value.snippets.size
+
+    SettingsPage(SettingsGroup.VOICE.title, onBack) {
+        SwitchItem(
+            title = "New line and new paragraph",
+            description = "Saying one as its own sentence starts a line, or a blank line",
+            checked = settings.spokenLineBreaks,
+            onCheckedChange = { settingsViewModel.setSpokenLineBreaks(it) }
+        )
+        SwitchItem(
+            title = "Say \"${VoiceCommands.ENTER_PHRASE}\" to press Enter",
+            description = "Only as the very last words. Enter is pressed after the text is in",
+            checked = settings.pressEnterEnabled,
+            onCheckedChange = { settingsViewModel.setPressEnterEnabled(it) }
+        )
+        SwitchItem(
+            title = "Say \"${VoiceCommands.SEND_PHRASE}\" to send",
+            description = "Only as the very last words, never inside a sentence. It waits 1.5 seconds " +
+                "with a Cancel on the card, then presses Send, or Enter if the field has no Send",
+            checked = settings.pressSendEnabled,
+            onCheckedChange = { settingsViewModel.setPressSendEnabled(it) }
+        )
+        ListItem(
+            modifier = Modifier.clickable(onClick = onOpenSnippets),
+            headlineContent = { Text("Snippets") },
+            supportingContent = {
+                Text(if (snippetCount == 0) "None yet" else "$snippetCount saved")
+            },
+            trailingContent = {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+            }
         )
     }
 }

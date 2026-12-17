@@ -59,6 +59,8 @@ class BubbleOverlayManager @Inject constructor() {
         // Long enough to reach Fix, or to read what was learned and take it back.
         private const val FIX_LINGER_MS = 4000L
         private const val LEARNED_LINGER_MS = 6000L
+        // The send countdown is 1.5 s; the rest lets the card be seen going away after it.
+        private const val SEND_LINGER_MS = 2200L
         private const val NOTICE_LINGER_MS = 3500L
         private const val NOTICE_SHRINK_DELAY_MS = 350L  // the card has morphed by then
         private const val BOTTOM_SAFE_MARGIN_DP = 64  // keep bubble above gesture nav area
@@ -417,6 +419,8 @@ class BubbleOverlayManager @Inject constructor() {
             closePreview(preview)
         } else {
             val linger = when {
+                // Until the countdown is over: the card is where it can be cancelled.
+                preview.sending.value -> SEND_LINGER_MS
                 preview.learned.value.isNotEmpty() -> LEARNED_LINGER_MS
                 preview.recordId.value != null -> FIX_LINGER_MS
                 else -> RESULT_LINGER_MS
@@ -544,6 +548,7 @@ class BubbleOverlayManager @Inject constructor() {
                 val result = preview?.result?.collectAsState()?.value
                 val recordId = preview?.recordId?.collectAsState()?.value
                 val learned = preview?.learned?.collectAsState()?.value.orEmpty()
+                val sending = preview?.sending?.collectAsState()?.value == true
                 Box(
                     Modifier.fillMaxSize().padding(CARD_SHADOW_DP.dp),
                     contentAlignment = when {
@@ -572,6 +577,8 @@ class BubbleOverlayManager @Inject constructor() {
                         },
                         learned = learnedMessage(learned),
                         onUndoLearned = { preview?.undoLearned() },
+                        sending = sending,
+                        onCancelSend = { preview?.cancelSend() },
                         onToggleLines = {
                             liveOneLine.value = !liveOneLine.value
                             syncCard()

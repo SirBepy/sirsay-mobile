@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.*
@@ -27,6 +28,7 @@ enum class SettingsGroup(val title: String, val route: String, val icon: ImageVe
     LOOK("Look", "settings/look", Icons.Default.Palette),
     MODELS("Models", "settings/models", Icons.Default.Memory),
     PROCESSING("Processing", "settings/processing", Icons.Default.AutoFixHigh),
+    VOICE("Spoken commands", "settings/voice", Icons.Default.RecordVoiceOver),
     EXPORT("Transcript export", "settings/export", Icons.Default.Description),
     FEEDBACK("Feedback", "settings/feedback", Icons.Default.Vibration),
     PERMISSIONS("Permissions", "permissions", Icons.Default.Security),
@@ -64,6 +66,8 @@ fun SettingsScreen(
                         val cleanup = settings.llmEnabled && llmStatus is ModelStatus.Ready
                         "AI cleanup ${onOff(cleanup)}, filler filter ${onOff(settings.fillerFilterEnabled)}"
                     }
+                    SettingsGroup.VOICE ->
+                        "Press enter ${onOff(settings.pressEnterEnabled)}, press send ${onOff(settings.pressSendEnabled)}, snippets"
                     SettingsGroup.EXPORT ->
                         if (settings.mdExportEnabled) "Markdown to ${folderLabel(settings.exportFolderUri)}"
                         else "Off"

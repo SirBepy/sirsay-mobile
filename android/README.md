@@ -13,6 +13,8 @@ Bubble (tap/hold) → AudioCaptureManager → Sherpa-ONNX ASR → FillerWordFilt
 
 **LLM**: [Gemma 4 E2B](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm) via [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) (CPU/GPU). Cleans up punctuation, capitalization, stutters, and backtrack phrases.
 
+**Spoken commands** (Settings > Spoken commands): after the cleanup, "new line" and "new paragraph" said as their own sentence become a line break or a blank line, "press enter" as the very last words presses Enter, and "press send" as the very last words presses Send after a 1.5 s countdown with a Cancel on the card. Both key presses are off by default and never fire inside a sentence. Snippets (a phrase that types a longer text) are kept in their own `snippets.json`, none by default.
+
 **Text insertion**: AccessibilityService types through the input connection (Android 13+), with fallbacks to clipboard paste and `ACTION_SET_TEXT`. Password fields never use the clipboard.
 
 ## Performance (Pixel 7, LLM off)
