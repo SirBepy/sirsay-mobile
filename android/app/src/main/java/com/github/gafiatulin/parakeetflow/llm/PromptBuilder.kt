@@ -95,6 +95,12 @@ class PromptBuilder @Inject constructor() {
         else -> CustomWords.apply(reply, glossary)
     }
 
+    /** A model reply without the thinking tags and transcript tags some models add. */
+    fun stripReply(reply: String): String = reply.trim()
+        .replace(Regex("(?s)<think>.*?</think>\\s*"), "")
+        .replace(Regex("</?transcript>"), "")
+        .trim()
+
     // True when the model replied to the transcript instead of cleaning it:
     // far longer than the input, or sharing almost no words with it.
     fun looksLikeAnswer(rawText: String, result: String): Boolean {

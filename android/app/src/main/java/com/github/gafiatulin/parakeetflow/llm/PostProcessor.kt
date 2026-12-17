@@ -7,8 +7,11 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.github.gafiatulin.parakeetflow.core.glossary.Glossary
 import com.github.gafiatulin.parakeetflow.core.glossary.GlossaryStore
 import com.github.gafiatulin.parakeetflow.core.model.AppContext
+import com.github.gafiatulin.parakeetflow.llm.cloud.CleanupOutcome
+import com.github.gafiatulin.parakeetflow.llm.cloud.CleanupRouter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,7 +21,8 @@ import javax.inject.Singleton
 @Singleton
 class PostProcessor @Inject constructor(
     private val promptBuilder: PromptBuilder,
-    private val glossaryStore: GlossaryStore
+    private val glossaryStore: GlossaryStore,
+    private val router: CleanupRouter
 ) {
     companion object {
         private const val TAG = "PostProcessor"
@@ -96,22 +100,37 @@ class PostProcessor @Inject constructor(
         allowEmDashes: Boolean = false,
         promptOverride: String? = null,
         // Null means the names of the user's glossary; a test run can name its own.
-        names: List<String>? = null
-    ): String = withContext(Dispatchers.IO) {
+        names: List<String>? = null,
+        allowCloud: Boolean = !appContext.isPassword
+    ): String = cleanupOutcome(rawText, appContext, allowEmDashes, promptOverride, names, allowCloud).text
+
+    /** [cleanup], plus whether the optional cloud model (not the phone's) wrote the result. */
+    suspend fun cleanupOutcome(
+        rawText: String,
+        appContext: AppContext,
+        allowEmDashes: Boolean = false,
+        promptOverride: String? = null,
+        names: List<String>? = null,
+        allowCloud: Boolean = !appContext.isPassword
+    ): CleanupOutcome = withContext(Dispatchers.IO) {
+        if (rawText.isBlank()) {
+            return@withContext CleanupOutcome(rawText)
+        }
+        val glossary = glossaryStore.current()
+        val systemPrompt = promptOverride
+            ?: promptBuilder.buildSystemPrompt(appContext, allowEmDashes, names ?: glossary.names())
+        router.run(rawText, systemPrompt, glossary, allowCloud) {
+            cleanLocally(rawText, systemPrompt, glossary)
+        }
+    }
+
+    private suspend fun cleanLocally(rawText: String, systemPrompt: String, glossary: Glossary): String {
         if (!isInitialized || engine == null) {
             Log.w(TAG, "LLM not initialized, returning raw text")
-            return@withContext rawText
+            return rawText
         }
 
-        if (rawText.isBlank()) {
-            return@withContext rawText
-        }
-
-        try {
-            val glossary = glossaryStore.current()
-            val systemPrompt = promptOverride
-                ?: promptBuilder.buildSystemPrompt(appContext, allowEmDashes, names ?: glossary.names())
-
+        return try {
             val convConfig = ConversationConfig(
                 systemInstruction = Contents.of(systemPrompt),
                 samplerConfig = SamplerConfig(
@@ -128,10 +147,7 @@ class PostProcessor @Inject constructor(
                     if (!stopSwitch.arm(conv::cancelProcess)) return@use null
                     try {
                         // Some models emit thinking tags even when asked not to.
-                        conv.sendMessage(promptBuilder.wrapTranscript(rawText)).toString().trim()
-                            .replace(Regex("(?s)<think>.*?</think>\\s*"), "")
-                            .replace(Regex("</?transcript>"), "")
-                            .trim()
+                        promptBuilder.stripReply(conv.sendMessage(promptBuilder.wrapTranscript(rawText)).toString())
                     } finally {
                         stopSwitch.disarm()
                     }

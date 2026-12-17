@@ -13,6 +13,8 @@ Bubble (tap/hold) → AudioCaptureManager → Sherpa-ONNX ASR → FillerWordFilt
 
 **LLM**: [Gemma 4 E2B](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm) via [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) (CPU/GPU). Cleans up punctuation, capitalization, stutters, and backtrack phrases.
 
+**Cloud cleanup (optional, off by default)**: Settings > Cloud cleanup (your own API key) runs the same cleanup prompt on Anthropic or an OpenAI-compatible endpoint (https base URL and model name) with the user's own API key. Only the dictated text is sent, never audio, and never text spoken into a password field. The key is encrypted with an Android Keystore key and kept in `cloud_key.bin` in the app's files, never in preferences, History, logs or a backup. It waits 15 s, then the local model cleans the text, so a dictation is never lost. History marks a take cleaned in the cloud. The Test button sends a made-up sentence.
+
 **Spoken commands** (Settings > Spoken commands): after the cleanup, "new line" and "new paragraph" said as their own sentence become a line break or a blank line, "press enter" as the very last words presses Enter, and "press send" as the very last words presses Send after a 1.5 s countdown with a Cancel on the card. Both key presses are off by default and never fire inside a sentence. Snippets (a phrase that types a longer text) are kept in their own `snippets.json`, none by default.
 
 **Text insertion**: AccessibilityService types through the input connection (Android 13+), with fallbacks to clipboard paste and `ACTION_SET_TEXT`. Password fields never use the clipboard.

@@ -15,5 +15,7 @@ data class TranscriptionRecord(
     val llmMillis: Long = 0,
     val totalMillis: Long = 0,
     // What the entry said before the user corrected it; null when it was never corrected.
-    val editedFrom: String? = null
+    val editedFrom: String? = null,
+    // True when a cloud model cleaned some or all of this take; the text left the phone.
+    val cloudCleaned: Boolean = false
 )

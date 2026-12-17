@@ -30,6 +30,12 @@ data class UserSettings(
     val spokenLineBreaks: Boolean = true,
     val pressEnterEnabled: Boolean = false,
     val pressSendEnabled: Boolean = false,
+    // Cloud cleanup: off until the user chooses it. The API key is never part of the settings
+    // (see CloudKeyStore).
+    val cloudCleanupEnabled: Boolean = false,
+    val cloudProvider: CloudProvider = CloudProvider.ANTHROPIC,
+    val cloudBaseUrl: String = CloudProvider.DEFAULT_OPENAI_URL,
+    val cloudModel: String = CloudProvider.DEFAULT_ANTHROPIC_MODEL,
     // Transcript export
     val mdExportEnabled: Boolean = false,
     val exportFolderUri: String = "",
@@ -40,6 +46,9 @@ data class UserSettings(
 ) {
     val bubbleColors: BubbleColors
         get() = BubbleColors(bubbleColor, recordingColor, transcribingColor, wordsColor)
+
+    val cloudConfig: CloudConfig
+        get() = CloudConfig(cloudCleanupEnabled, cloudProvider, cloudBaseUrl, cloudModel)
 }
 
 /** One packed ARGB colour per moment of a dictation. */

@@ -118,6 +118,9 @@ class DictationOrchestrator @Inject constructor(
     // A spoken "press send" or "press enter" waiting to be pressed.
     private var trailingKey: Job? = null
 
+    // Set when a cloud model cleaned any part of the recording being worked on; History marks the take.
+    private val cloudUsed = java.util.concurrent.atomic.AtomicBoolean(false)
+
     // The stopped dictation that is still being worked on.
     private var processing: RewritePreview? = null
 
@@ -169,7 +172,7 @@ class DictationOrchestrator @Inject constructor(
                         scope = scope,
                         enabled = { true },
                         prepare = { prepareForCleanup(it, settings) },
-                        clean = { postProcessor.cleanup(it, AppContext(), settings.allowEmDashes, systemPrompt, names) }
+                        clean = { postProcessor.cleanup(it, AppContext(), settings.allowEmDashes, systemPrompt, names, allowCloud = false) }
                     )
                     lines.forEach {
                         cleanup.onPiece(it)
@@ -194,7 +197,7 @@ class DictationOrchestrator @Inject constructor(
                     val chosen = if (filtered == raw && promptBuilder.canSkipCleanup(raw)) {
                         corrected
                     } else {
-                        postProcessor.cleanup(corrected, AppContext(), settings.allowEmDashes, systemPrompt, names)
+                        postProcessor.cleanup(corrected, AppContext(), settings.allowEmDashes, systemPrompt, names, allowCloud = false)
                     }
                     val cleaned = if (settings.allowEmDashes) chosen else DashFilter.filter(chosen)
                     val millis = System.currentTimeMillis() - start
@@ -270,9 +273,16 @@ class DictationOrchestrator @Inject constructor(
         prepare = { prepareForCleanup(it, preferencesDataStore.settings.first()) },
         clean = { text ->
             initializeLlm()
-            postProcessor.cleanup(text, AppContext(), preferencesDataStore.settings.first().allowEmDashes)
+            // Text spoken into a password box is never sent to the cloud.
+            cleanInCloudIfAllowed(text, AppContext(), preferencesDataStore.settings.first().allowEmDashes, allowCloud = !sawPassword)
         }
     )
+
+    private suspend fun cleanInCloudIfAllowed(text: String, context: AppContext, allowEmDashes: Boolean, allowCloud: Boolean): String {
+        val outcome = postProcessor.cleanupOutcome(text, context, allowEmDashes, allowCloud = allowCloud)
+        if (outcome.viaCloud) cloudUsed.set(true)
+        return outcome.text
+    }
 
     /** Loads the cleanup model while the user is still speaking. */
     private suspend fun warmUpCleanup() {
@@ -332,6 +342,7 @@ class DictationOrchestrator @Inject constructor(
             // Password text is never put on screen, so null keeps the live panel away.
             serviceBridge.updateLiveWords(if (sawPassword) null else "")
             pipelineLog.add("recording started, test=$isTestRecording asrReady=${transcriptionEngine.isReady} llmReady=${postProcessor.isReady}")
+            cloudUsed.set(false)
             val settled = newSettledCleanup()
             settledCleanup = settled
             chunkSession = ChunkTranscriptionSession(
@@ -517,7 +528,7 @@ class DictationOrchestrator @Inject constructor(
                             if (settled != null && settled.settledSpans > 0) {
                                 settled.finish(transcript.text)
                             } else {
-                                postProcessor.cleanup(correctedText, appContext, settings.allowEmDashes)
+                                cleanInCloudIfAllowed(correctedText, appContext, settings.allowEmDashes, allowCloud = !appContext.isPassword)
                             }
                         }
                         rewrite = pending
@@ -599,7 +610,8 @@ class DictationOrchestrator @Inject constructor(
                         durationMillis = audioMillis,
                         asrMillis = asrMillis,
                         llmMillis = llmMillis,
-                        totalMillis = System.currentTimeMillis() - processingStart
+                        totalMillis = System.currentTimeMillis() - processingStart,
+                        cloudCleaned = cloudUsed.get() && !keptMine
                     )
                     // Text dictated into a password field is never stored.
                     if (!appContext.isPassword) {

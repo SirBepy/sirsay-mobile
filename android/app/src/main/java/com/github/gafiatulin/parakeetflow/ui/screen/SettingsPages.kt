@@ -17,11 +17,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.github.gafiatulin.parakeetflow.BuildConfig
 import com.github.gafiatulin.parakeetflow.core.model.AsrModel
+import com.github.gafiatulin.parakeetflow.core.model.CloudProvider
 import com.github.gafiatulin.parakeetflow.core.model.MdContentMode
 import com.github.gafiatulin.parakeetflow.core.model.ModelStatus
 import com.github.gafiatulin.parakeetflow.core.util.VoiceCommands
@@ -279,6 +283,158 @@ fun ProcessingSettingsPage(
             checked = settings.allowEmDashes,
             onCheckedChange = { settingsViewModel.setAllowEmDashes(it) }
         )
+    }
+}
+
+/**
+ * The opt-in cloud cleanup. Everything on this page says the same thing plainly: the dictated TEXT
+ * goes to the chosen service, the audio never does, and the key is kept encrypted on this phone.
+ */
+@Composable
+fun CloudSettingsPage(onBack: () -> Unit, settingsViewModel: SettingsViewModel) {
+    val settings by settingsViewModel.settings.collectAsState()
+    val hasKey by settingsViewModel.hasCloudKey.collectAsState()
+    val testResult by settingsViewModel.cloudTestResult.collectAsState()
+    val testing by settingsViewModel.cloudTesting.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    // Edited here and written by Save, so a half-typed address is never used.
+    var provider by remember(settings.cloudProvider) { mutableStateOf(settings.cloudProvider) }
+    var baseUrl by remember(settings.cloudBaseUrl) { mutableStateOf(settings.cloudBaseUrl) }
+    var model by remember(settings.cloudModel) { mutableStateOf(settings.cloudModel) }
+    var newKey by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    var confirmOn by remember { mutableStateOf(false) }
+
+    val saved = settings.cloudConfig
+    val ready = hasKey && saved.isComplete
+
+    if (confirmOn) {
+        AlertDialog(
+            onDismissRequest = { confirmOn = false },
+            title = { Text("Send dictated text to the cloud?") },
+            text = {
+                Text(
+                    "The words you dictate (text only, never audio) will be sent to ${saved.provider.label} " +
+                        "to be cleaned up. Their privacy terms apply to that text. Text typed into password " +
+                        "fields is never sent. If the service is slow or fails, SirSay cleans the text on " +
+                        "the phone instead."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmOn = false
+                    settingsViewModel.setCloudCleanupEnabled(true)
+                }) { Text("Turn on") }
+            },
+            dismissButton = { TextButton(onClick = { confirmOn = false }) { Text("Keep it off") } }
+        )
+    }
+
+    SettingsPage(SettingsGroup.CLOUD.title, onBack) {
+        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("What leaves your phone", style = MaterialTheme.typography.titleSmall)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Only when this is on, the text you dictate is sent to the service you choose, with " +
+                        "your own API key, to clean it up. Your voice and audio never leave the phone. " +
+                        "The key is encrypted on this phone and is not in backups or History.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        SwitchItem(
+            title = "Cloud cleanup",
+            description = if (ready) "Used when AI cleanup is on. The local model is the fallback"
+            else "Save a key, a model and a valid address first",
+            checked = settings.cloudCleanupEnabled && ready,
+            enabled = ready,
+            onCheckedChange = { if (it) confirmOn = true else settingsViewModel.setCloudCleanupEnabled(false) }
+        )
+
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text("Service", style = MaterialTheme.typography.titleSmall)
+            Spacer(modifier = Modifier.height(8.dp))
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                CloudProvider.entries.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        selected = provider == option,
+                        onClick = {
+                            provider = option
+                            if (option == CloudProvider.ANTHROPIC && model.isBlank()) {
+                                model = CloudProvider.DEFAULT_ANTHROPIC_MODEL
+                            }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = CloudProvider.entries.size)
+                    ) { Text(option.label, maxLines = 1, softWrap = false) }
+                }
+            }
+            if (provider == CloudProvider.OPENAI_COMPATIBLE) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    label = { Text("Base URL (https)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = model,
+                onValueChange = { model = it },
+                label = { Text("Model name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = newKey,
+                onValueChange = { newKey = it },
+                label = { Text(if (hasKey) "Replace the saved key" else "API key") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    autoCorrectEnabled = false
+                ),
+                supportingText = {
+                    Text(if (hasKey) "A key is saved. It is never shown again." else "Not saved yet")
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = {
+                    scope.launch {
+                        val ok = settingsViewModel.saveCloud(provider, baseUrl, model, newKey)
+                        message = if (ok) "Saved" else "That key has spaces or odd characters"
+                        if (ok) newKey = ""
+                    }
+                }) { Text("Save") }
+                OutlinedButton(
+                    onClick = { settingsViewModel.testCloud() },
+                    enabled = ready && !testing
+                ) { Text(if (testing) "Testing..." else "Test") }
+                if (hasKey) {
+                    TextButton(onClick = { settingsViewModel.removeCloudKey() }) {
+                        Text("Remove key", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            (testResult ?: message)?.let {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall)
+            }
+            Text(
+                "Test sends one short made-up sentence, not anything you dictated.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
     }
 }
 

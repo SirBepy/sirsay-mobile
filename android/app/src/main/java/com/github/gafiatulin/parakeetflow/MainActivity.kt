@@ -203,6 +203,9 @@ class MainActivity : ComponentActivity() {
                         composable(SettingsGroup.PROCESSING.route) {
                             ProcessingSettingsPage(back, appViewModel, settingsViewModel)
                         }
+                        composable(SettingsGroup.CLOUD.route) {
+                            CloudSettingsPage(back, settingsViewModel)
+                        }
                         composable(SettingsGroup.VOICE.route) {
                             VoiceSettingsPage(back, onOpenSnippets = { open("snippets") }, settingsViewModel)
                         }

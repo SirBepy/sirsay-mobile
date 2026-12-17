@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The cloud API key file is encrypted with a key that never leaves the phone, but it still must
+     not travel in a backup or a phone-to-phone transfer. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="cloud_key.bin" />
+        <exclude domain="file" path="cloud_key.bin.tmp" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="cloud_key.bin" />
+        <exclude domain="file" path="cloud_key.bin.tmp" />
+    </device-transfer>
+</data-extraction-rules>

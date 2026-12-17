@@ -374,7 +374,7 @@ private fun RecordCard(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${record.appContext} · $time",
+                    "${record.appContext} · $time" + if (record.cloudCleaned) " · Cleaned in the cloud" else "",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)

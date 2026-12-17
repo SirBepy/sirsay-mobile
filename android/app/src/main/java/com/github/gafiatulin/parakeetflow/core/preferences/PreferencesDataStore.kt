@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.github.gafiatulin.parakeetflow.core.model.BubblePosition
+import com.github.gafiatulin.parakeetflow.core.model.CloudProvider
 import com.github.gafiatulin.parakeetflow.core.model.DEFAULT_BUBBLE_COLOR
 import com.github.gafiatulin.parakeetflow.core.model.DEFAULT_RECORDING_COLOR
 import com.github.gafiatulin.parakeetflow.core.model.DEFAULT_TRANSCRIBING_COLOR
@@ -61,6 +62,11 @@ class PreferencesDataStore @Inject constructor(
         val AUDIO_EXPORT_ENABLED = booleanPreferencesKey("audio_export_enabled")
         val AUDIO_FOLDER_URI = stringPreferencesKey("audio_folder_uri")
         val LOAD_AT_START = booleanPreferencesKey("load_at_start")
+        // The cloud API key is deliberately not here: it lives in CloudKeyStore, encrypted.
+        val CLOUD_ENABLED = booleanPreferencesKey("cloud_cleanup_enabled")
+        val CLOUD_PROVIDER = stringPreferencesKey("cloud_cleanup_provider")
+        val CLOUD_BASE_URL = stringPreferencesKey("cloud_cleanup_base_url")
+        val CLOUD_MODEL = stringPreferencesKey("cloud_cleanup_model")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -92,6 +98,10 @@ class PreferencesDataStore @Inject constructor(
             spokenLineBreaks = prefs[Keys.SPOKEN_LINE_BREAKS] ?: UserSettings().spokenLineBreaks,
             pressEnterEnabled = prefs[Keys.PRESS_ENTER_ENABLED] ?: UserSettings().pressEnterEnabled,
             pressSendEnabled = prefs[Keys.PRESS_SEND_ENABLED] ?: UserSettings().pressSendEnabled,
+            cloudCleanupEnabled = prefs[Keys.CLOUD_ENABLED] ?: UserSettings().cloudCleanupEnabled,
+            cloudProvider = CloudProvider.fromName(prefs[Keys.CLOUD_PROVIDER]),
+            cloudBaseUrl = prefs[Keys.CLOUD_BASE_URL] ?: UserSettings().cloudBaseUrl,
+            cloudModel = prefs[Keys.CLOUD_MODEL] ?: UserSettings().cloudModel,
             mdExportEnabled = prefs[Keys.MD_EXPORT_ENABLED] ?: false,
             exportFolderUri = prefs[Keys.EXPORT_FOLDER_URI] ?: "",
             mdContentMode = prefs[Keys.MD_CONTENT_MODE]
@@ -203,6 +213,19 @@ class PreferencesDataStore @Inject constructor(
 
     suspend fun setPressSendEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.PRESS_SEND_ENABLED] = enabled }
+    }
+
+    suspend fun setCloudCleanupEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.CLOUD_ENABLED] = enabled }
+    }
+
+    /** Saves where the cloud cleanup goes, in one write so the settings never show half of it. */
+    suspend fun setCloudTarget(provider: CloudProvider, baseUrl: String, model: String) {
+        context.dataStore.edit {
+            it[Keys.CLOUD_PROVIDER] = provider.name
+            it[Keys.CLOUD_BASE_URL] = baseUrl.trim()
+            it[Keys.CLOUD_MODEL] = model.trim()
+        }
     }
 
     suspend fun setMdExportEnabled(enabled: Boolean) {

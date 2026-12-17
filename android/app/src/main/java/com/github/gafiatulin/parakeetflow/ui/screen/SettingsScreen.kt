@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
@@ -28,6 +29,7 @@ enum class SettingsGroup(val title: String, val route: String, val icon: ImageVe
     LOOK("Look", "settings/look", Icons.Default.Palette),
     MODELS("Models", "settings/models", Icons.Default.Memory),
     PROCESSING("Processing", "settings/processing", Icons.Default.AutoFixHigh),
+    CLOUD("Cloud cleanup (your own API key)", "settings/cloud", Icons.Default.Cloud),
     VOICE("Spoken commands", "settings/voice", Icons.Default.RecordVoiceOver),
     EXPORT("Transcript export", "settings/export", Icons.Default.Description),
     FEEDBACK("Feedback", "settings/feedback", Icons.Default.Vibration),
@@ -66,6 +68,9 @@ fun SettingsScreen(
                         val cleanup = settings.llmEnabled && llmStatus is ModelStatus.Ready
                         "AI cleanup ${onOff(cleanup)}, filler filter ${onOff(settings.fillerFilterEnabled)}"
                     }
+                    SettingsGroup.CLOUD ->
+                        if (settings.cloudCleanupEnabled) "On: dictated text is sent to ${settings.cloudProvider.label}"
+                        else "Off: nothing leaves the phone"
                     SettingsGroup.VOICE ->
                         "Press enter ${onOff(settings.pressEnterEnabled)}, press send ${onOff(settings.pressSendEnabled)}, snippets"
                     SettingsGroup.EXPORT ->

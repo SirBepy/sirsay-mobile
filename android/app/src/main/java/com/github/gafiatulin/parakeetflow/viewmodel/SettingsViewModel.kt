@@ -2,10 +2,14 @@ package com.github.gafiatulin.parakeetflow.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.gafiatulin.parakeetflow.core.model.CloudProvider
 import com.github.gafiatulin.parakeetflow.core.model.MdContentMode
 import com.github.gafiatulin.parakeetflow.core.model.UserSettings
 import com.github.gafiatulin.parakeetflow.core.preferences.PreferencesDataStore
+import com.github.gafiatulin.parakeetflow.llm.cloud.CleanupRouter
+import com.github.gafiatulin.parakeetflow.llm.cloud.CloudKeyStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -14,7 +18,9 @@ import javax.inject.Inject
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
-    private val preferencesDataStore: PreferencesDataStore
+    private val preferencesDataStore: PreferencesDataStore,
+    private val cloudKeyStore: CloudKeyStore,
+    private val cleanupRouter: CleanupRouter
 ) : ViewModel() {
 
     val settings: StateFlow<UserSettings> = preferencesDataStore.settings
@@ -98,6 +104,56 @@ class SettingsViewModel @Inject constructor(
 
     fun setPressSendEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesDataStore.setPressSendEnabled(enabled) }
+    }
+
+    /** Whether a cloud key is saved. The key itself is never exposed to the screen. */
+    private val _hasCloudKey = MutableStateFlow(false)
+    val hasCloudKey: StateFlow<Boolean> = _hasCloudKey
+
+    private val _cloudTestResult = MutableStateFlow<String?>(null)
+    val cloudTestResult: StateFlow<String?> = _cloudTestResult
+
+    private val _cloudTesting = MutableStateFlow(false)
+    val cloudTesting: StateFlow<Boolean> = _cloudTesting
+
+    init {
+        viewModelScope.launch { _hasCloudKey.value = cloudKeyStore.has() }
+    }
+
+    fun setCloudCleanupEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesDataStore.setCloudCleanupEnabled(enabled) }
+    }
+
+    /** Saves the target, and the key when [newKey] is not blank. Returns false for a key a header cannot carry. */
+    suspend fun saveCloud(provider: CloudProvider, baseUrl: String, model: String, newKey: String): Boolean {
+        _cloudTestResult.value = null
+        if (newKey.isNotBlank() && !cloudKeyStore.save(newKey)) return false
+        preferencesDataStore.setCloudTarget(provider, baseUrl, model)
+        _hasCloudKey.value = cloudKeyStore.has()
+        return true
+    }
+
+    fun removeCloudKey() {
+        viewModelScope.launch {
+            cloudKeyStore.clear()
+            // Without a key the cloud could not run, so leave it visibly off.
+            preferencesDataStore.setCloudCleanupEnabled(false)
+            _hasCloudKey.value = false
+            _cloudTestResult.value = null
+        }
+    }
+
+    fun testCloud() {
+        if (_cloudTesting.value) return
+        viewModelScope.launch {
+            _cloudTesting.value = true
+            _cloudTestResult.value = null
+            try {
+                _cloudTestResult.value = cleanupRouter.test()
+            } finally {
+                _cloudTesting.value = false
+            }
+        }
     }
 
     fun setMdExportEnabled(enabled: Boolean) {

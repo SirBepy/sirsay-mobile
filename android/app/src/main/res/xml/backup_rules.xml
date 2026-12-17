@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pre-Android 12 backup rules; allowBackup is false, so this is a second lock on the cloud key file. -->
+<full-backup-content>
+    <exclude domain="file" path="cloud_key.bin" />
+    <exclude domain="file" path="cloud_key.bin.tmp" />
+</full-backup-content>
