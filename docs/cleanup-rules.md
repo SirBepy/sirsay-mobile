@@ -11,7 +11,10 @@ The rules are written for English.
 3. Spelled corrections (always).
 4. Decide whether the cleanup model is needed.
 5. Cleanup model (when cleanup is on and step 4 did not skip it), then the glossary again on its reply.
-6. Em dash replacement on the text about to be inserted (unless the user allows em dashes).
+6. Spoken numbers written as digits, on the text about to be inserted.
+7. Em dash replacement on the text about to be inserted (unless the user allows em dashes).
+
+Steps 6 and 7 also run on "Use mine". Step 6 never runs on text for a password box.
 
 ## 1. Glossary
 
@@ -129,7 +132,34 @@ The system prompt and its examples are in `android/app/src/main/java/com/github/
 
 The app inserts the step 3 text instead of the model's reply when the reply is empty, takes longer than 30 seconds, fails, or looks like an answer: longer than twice the input plus 40 characters, or sharing almost no words with it.
 
-## 6. Em dashes
+## 6. Numbers
+
+Numbers said as words are written as digits. This is done in code, after the model, so it holds whether the model ran, was skipped, timed out, or the user chose "Use mine". The model's prompt does not ask for it. Mobile: `core/util/SpokenNumbers.kt`, cases in `SpokenNumbersTest`.
+
+| Said | Written |
+|---|---|
+| Ten and more: "twenty five", "one hundred and two", "twelve thousand" | 25, 102, 12,000 (a comma from 10,000) |
+| "two million", "one point five million" | 2 million, 1.5 million |
+| A time: an hour of one to twelve and its minutes, "three thirty", "five oh five", "ten forty five pm" | 3:30, 5:05, 10:45 pm |
+| A year: eighteen, nineteen or twenty and two digits, "nineteen eighty four", "twenty twenty five", "nineteen oh five" | 1984, 2025, 1905 |
+| "two thousand and five", "nineteen hundred" | 2005, 1900 |
+| Money and percent: "twenty five dollars", "five dollars and fifty cents", "twenty euros", "fifty percent" | $25, $5.50, €20, 50% |
+| Decimals: "three point one four" | 3.14 |
+| Ordinals made of two or more words, or one of ten and up after "the" or a month: "the twenty first", "May twenty fifth", "the eleventh" | 21st, 25th, 11th |
+| Three or more single digits in a row: "nine one one", "four two seven nine" | 911, 4279 |
+| "twenty four seven" | 24/7 |
+
+The money and percent forms are also applied to digits the recognizer wrote itself ("25 dollars" becomes "$25").
+
+**What stays words.** A single number below ten ("two cats", "one of the", "no one", "two or three"), unless a measure follows it ("five km", "five dollars", "five percent", "five pm") or a label comes before it ("page five", "version two"). "A hundred" and "a thousand" alone ("a hundred times"). Single-word ordinals below ten ("first", "the third"), and "a tenth" (a fraction). Plurals ("hundreds", "the nineteen nineties"). Numbers split by punctuation stay apart ("five, six, seven"). A number word glued to a word by a hyphen keeps its form below ten ("a five-year plan").
+
+**Not a time.** Before a measure or a duration ("two fifteen minute breaks" gives "two 15 minute breaks"). "Second" after a number is a unit, not an ordinal, unless "the" comes before the number or "of" after it ("a thirty second clip" gives "a 30 second clip", "the twenty second of May" gives "the 22nd of May").
+
+**Snippets.** A snippet trigger with a number word also matches it written as digits ("room twenty" matches "room 20").
+
+**Limits.** Prices said like times ("two fifty") come out as times (2:50). The stutter filter (step 2) keeps a word repeated straight after itself once, so "five five five" reaches this step as "five". Pounds stay "pounds", since the word is also a weight.
+
+## 7. Em dashes
 
 The setting "Allow em dashes" is off by default. While it is off, every inserted text goes through this replacement, whether it came from the model, from step 3 or from "Use mine". While it is on, the text is inserted as it is.
 
@@ -154,7 +184,7 @@ Each case has an `id`, a `check`, an `input` and an `expected` value.
 |---|---|---|
 | `text` | The text after steps 1 and 2 | Exact match, in a unit test |
 | `spelled` | The text after step 3, given the input | Exact match, in a unit test |
-| `final` | The text after step 6, with em dashes not allowed | Exact match, in a unit test |
+| `final` | The text after step 7 (the em dash replacement), with em dashes not allowed | Exact match, in a unit test |
 | `skip` | `true` if the model is skipped, after steps 1 to 4 | Exact match, in a unit test |
 | `model` | The text the model should produce | Unit tests check that the input reaches the model and that the safety net accepts the target. The wording itself needs a run with a real model |
 

@@ -20,10 +20,12 @@ import com.github.gafiatulin.parakeetflow.core.model.TranscriptionRecord
 import com.github.gafiatulin.parakeetflow.core.util.CustomWords
 import com.github.gafiatulin.parakeetflow.core.util.DashFilter
 import com.github.gafiatulin.parakeetflow.core.util.FillerWordFilter
+import com.github.gafiatulin.parakeetflow.core.util.SpokenNumbers
 import com.github.gafiatulin.parakeetflow.export.TranscriptExporter
 import com.github.gafiatulin.parakeetflow.feedback.FeedbackManager
 import com.github.gafiatulin.parakeetflow.history.HistoryRepository
 import com.github.gafiatulin.parakeetflow.insertion.InsertResult
+import com.github.gafiatulin.parakeetflow.insertion.Insertion
 import com.github.gafiatulin.parakeetflow.insertion.TextInserter
 import com.github.gafiatulin.parakeetflow.llm.PostProcessor
 import com.github.gafiatulin.parakeetflow.llm.PromptBuilder
@@ -188,7 +190,7 @@ class DictationOrchestrator @Inject constructor(
                     val text = cleanup.finish(lines.joinToString(" ") { it.trim() })
                     val millis = System.currentTimeMillis() - start
                     cleanup.cancel()
-                    val cleaned = if (settings.allowEmDashes) text else DashFilter.filter(text)
+                    val cleaned = finalForm(text, settings)
                     output.appendText(
                         "settled=${cleanup.settledSpans} tailWords=${cleanup.tailWords} finish=${millis}ms " +
                             "${cleaned.replace("\n", "\\n")}\ndone\n"
@@ -209,7 +211,7 @@ class DictationOrchestrator @Inject constructor(
                             trailingCommands = settings.pressEnterEnabled || settings.pressSendEnabled
                         )
                     }
-                    val cleaned = if (settings.allowEmDashes) chosen else DashFilter.filter(chosen)
+                    val cleaned = finalForm(chosen, settings)
                     val millis = System.currentTimeMillis() - start
                     output.appendText("#${index + 1} ${millis}ms ${cleaned.replace("\n", "\\n")}\n")
                 }
@@ -260,6 +262,12 @@ class DictationOrchestrator @Inject constructor(
         }
 
         success
+    }
+
+    /** Cleanup rules steps 6 and 7: spoken numbers as digits, then the em dashes. */
+    private fun finalForm(text: String, settings: UserSettings): String {
+        val numbered = SpokenNumbers.format(text)
+        return if (settings.allowEmDashes) numbered else DashFilter.filter(numbered)
     }
 
     /** Cleanup rules steps 1 to 4 for one piece of the transcript. */
@@ -561,13 +569,12 @@ class DictationOrchestrator @Inject constructor(
                     } else {
                         correctedText
                     }
-                    val dashed = if (settings.allowEmDashes) chosenText else DashFilter.filter(chosenText)
-                    // Text for a password box is typed exactly as heard: no command or snippet runs there.
+                    // Text for a password box is typed exactly as heard: no number, command or snippet runs there.
                     val spoken = if (appContext.isPassword) {
-                        SpokenCommands(dashed)
+                        SpokenCommands(if (settings.allowEmDashes) chosenText else DashFilter.filter(chosenText))
                     } else {
                         VoiceCommands.process(
-                            dashed,
+                            finalForm(chosenText, settings),
                             CommandOptions(settings.pressSendEnabled, settings.pressEnterEnabled, settings.spokenLineBreaks),
                             snippetStore.current()
                         )

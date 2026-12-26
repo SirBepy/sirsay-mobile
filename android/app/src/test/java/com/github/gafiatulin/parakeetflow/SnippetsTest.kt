@@ -78,6 +78,13 @@ class SnippetsTest {
     }
 
     @Test
+    fun `a trigger with a number word matches it written as digits`() {
+        val snippets = set("room twenty" to "Room 20, second floor", "sig" to "Joe")
+        assertEquals("Meet in Room 20, second floor.", snippets.expand("Meet in room 20."))
+        assertEquals("Meet in Room 20, second floor.", snippets.expand("Meet in room twenty."))
+    }
+
+    @Test
     fun `a dollar sign in an expansion is typed as it is`() {
         assertEquals("costs \$5 and \\1", set("price" to "costs \$5 and \\1").expand("price"))
     }

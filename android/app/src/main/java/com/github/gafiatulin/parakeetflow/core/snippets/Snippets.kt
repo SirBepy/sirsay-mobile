@@ -1,5 +1,7 @@
 package com.github.gafiatulin.parakeetflow.core.snippets
 
+import com.github.gafiatulin.parakeetflow.core.util.SpokenNumbers
+
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -72,7 +74,9 @@ data class SnippetSet(
         // A blank trigger (a hand-edited file) would match between every two words.
         val usable = snippets.filter { key(it.trigger).isNotEmpty() }
         if (usable.isEmpty() || text.isEmpty()) return text
-        val byKey = usable.associateBy { key(it.trigger) }
+        val written = usable.associateBy { key(it.trigger) }
+        // Spoken numbers are digits by the time snippets run, so "room twenty" is matched as "room 20".
+        val byKey = written + usable.associateBy { key(SpokenNumbers.format(it.trigger)) }.filterKeys { it !in written }
         // Longest first, so "my work email" wins over "my work".
         val alternatives = byKey.keys
             .sortedByDescending { it.length }
