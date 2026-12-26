@@ -49,7 +49,9 @@ import com.github.gafiatulin.parakeetflow.ui.theme.ParakeetFlowTheme
 import com.github.gafiatulin.parakeetflow.ui.theme.SirIndigo
 import com.github.gafiatulin.parakeetflow.viewmodel.AppViewModel
 import com.github.gafiatulin.parakeetflow.viewmodel.SettingsViewModel
+import com.github.gafiatulin.parakeetflow.insertion.FixInPlace
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -88,6 +90,8 @@ class MainActivity : ComponentActivity() {
         /** The History entry to open for correcting, set by the card's Fix button. */
         const val EXTRA_FIX_RECORD = "fix_record_id"
     }
+
+    @Inject lateinit var fixInPlace: FixInPlace
 
     private val navigationEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
@@ -231,6 +235,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Left for another app with a Fix still open: the field gets its text back as it was.
+        if (!isChangingConfigurations) fixInPlace.abandon()
     }
 
     override fun onNewIntent(intent: Intent) {

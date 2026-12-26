@@ -1,9 +1,11 @@
 package com.github.gafiatulin.parakeetflow.ui.screen
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -216,11 +218,20 @@ fun HistoryScreen(
     }
 
     records.firstOrNull { it.id == editingId }?.let { record ->
+        // SirSay steps aside, so the app the text came from is back and it is typed there again.
+        fun backToField() {
+            context.findActivity()?.moveTaskToBack(true)
+        }
         EditDialog(
             record = record,
-            onDismiss = { editingId = null },
+            inField = viewModel.isTakenOut(record.id),
+            onDismiss = {
+                editingId = null
+                if (viewModel.finishFix(record.id, null)) backToField()
+            },
             onSave = { text ->
                 editingId = null
+                if (viewModel.finishFix(record.id, text)) backToField()
                 viewModel.edit(record, text) { learned ->
                     scope.launch {
                         snackbar.currentSnackbarData?.dismiss()
@@ -254,9 +265,23 @@ fun HistoryScreen(
     }
 }
 
-/** The text of a dictation, to correct. Spellings that changed are added to Words. */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * The text of a dictation, to correct. Spellings that changed are added to Words. [inField] says
+ * the card's Fix took it out of the field it was dictated into, where saving puts it back.
+ */
 @Composable
-private fun EditDialog(record: TranscriptionRecord, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+private fun EditDialog(
+    record: TranscriptionRecord,
+    inField: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
     var text by rememberSaveable(record.id) { mutableStateOf(record.cleanedText) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -265,7 +290,15 @@ private fun EditDialog(record: TranscriptionRecord, onDismiss: () -> Unit, onSav
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                supportingText = { Text("Words you correct are added to Words, so they come out right next time.") },
+                supportingText = {
+                    Text(
+                        if (inField) {
+                            "Save puts it back where you dictated it. Words you correct are added to Words."
+                        } else {
+                            "Words you correct are added to Words, so they come out right next time."
+                        }
+                    )
+                },
                 minLines = 3,
                 maxLines = 8,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),

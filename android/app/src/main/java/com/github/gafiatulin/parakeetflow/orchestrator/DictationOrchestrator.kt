@@ -613,11 +613,14 @@ class DictationOrchestrator @Inject constructor(
                     preview.sending.value = spoken.action == TrailingAction.SEND
                     serviceBridge.hideRewritePreview(preview)
                     serviceBridge.updatePhase(AppPhase.INSERTING)
-                    val inserted = if (commandOnly) {
-                        InsertResult.INSERTED
+                    val insertion = if (commandOnly) {
+                        Insertion(InsertResult.INSERTED)
                     } else {
                         textInserter.insert(cleanedText, sensitive = appContext.isPassword)
                     }
+                    val inserted = insertion.result
+                    // Fix can take it back only if it was typed, and nothing was pressed after it.
+                    if (spoken.action == TrailingAction.NONE) preview.typed = insertion.typed
                     if (!commandOnly) {
                         insertNotice(cleanedText, inserted, appContext.isPassword)
                             ?.let(serviceBridge::showNotice)

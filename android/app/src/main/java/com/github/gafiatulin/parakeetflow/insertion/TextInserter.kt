@@ -8,11 +8,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import com.github.gafiatulin.parakeetflow.service.ServiceBridge
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.delay
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -20,6 +22,20 @@ internal enum class InsertFallback { CLIPBOARD_PASTE, SET_TEXT }
 
 /** [COPIED] means nothing was typed, but the text is on the clipboard to paste by hand. */
 enum class InsertResult { INSERTED, COPIED, FAILED }
+
+/** The exact [text] a dictation typed, spacing included, and the [field] it went into. */
+data class Typed(val field: String, val text: String)
+
+/** [typed] is set only when the text went in through the keyboard connection, the one Fix can undo. */
+class Insertion(val result: InsertResult, val typed: Typed? = null)
+
+/**
+ * True when [typed] sits right before the cursor, with nothing selected. [before] is the text
+ * before the cursor (the field's surrounding text up to [selectionStart]).
+ */
+internal fun endsWithTyped(before: CharSequence, selectionStart: Int, selectionEnd: Int, typed: String): Boolean =
+    typed.isNotEmpty() && selectionStart == selectionEnd && selectionStart in typed.length..before.length &&
+        before.subSequence(selectionStart - typed.length, selectionStart).toString() == typed
 
 /**
  * What to try once the input connection is unavailable. Password text never touches the clipboard,
@@ -99,6 +115,9 @@ class TextInserter @Inject constructor(
     companion object {
         private const val TAG = "TextInserter"
         private const val CLIPBOARD_RESTORE_DELAY_MS = 500L
+        // The app the text went into comes back in well under a second once SirSay steps aside.
+        private const val FIELD_RETURN_MS = 5000L
+        private const val FIELD_POLL_MS = 100L
     }
 
     private val clipboard
@@ -109,18 +128,65 @@ class TextInserter @Inject constructor(
      *
      * @param sensitive the text was dictated into a password field.
      */
-    fun insert(text: String, sensitive: Boolean): InsertResult {
-        if (text.isEmpty()) return InsertResult.FAILED
+    fun insert(text: String, sensitive: Boolean): Insertion {
+        if (text.isEmpty()) return Insertion(InsertResult.FAILED)
 
         val service = serviceBridge.accessibilityService
         if (service == null) {
             Log.w(TAG, "Accessibility service unavailable, cannot insert text")
-            return if (sensitive) InsertResult.FAILED else leaveOnClipboard(text)
+            return Insertion(if (sensitive) InsertResult.FAILED else leaveOnClipboard(text))
         }
 
         // No clipboard, so no "Copied to clipboard" popup.
-        if (commitViaInputMethod(service, text, sensitive)) return InsertResult.INSERTED
+        val field = service.focusedFieldKey()
+        commitViaInputMethod(service, text, sensitive)?.let { committed ->
+            return Insertion(InsertResult.INSERTED, field?.let { Typed(it, committed) })
+        }
+        return Insertion(insertIntoFocusedNode(service, text, sensitive))
+    }
 
+    /**
+     * Deletes [typed] from its field, but only while that field has the keyboard and still holds
+     * exactly that text right before the cursor. False, with nothing touched, otherwise.
+     */
+    fun takeBack(typed: Typed): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val service = serviceBridge.accessibilityService ?: return false
+        if (service.focusedFieldKey() != typed.field) return false
+        val connection = service.inputMethod?.currentInputConnection ?: return false
+        return try {
+            val around = connection.getSurroundingText(typed.text.length, 0, 0) ?: return false
+            val before = around.text.subSequence(0, around.selectionStart.coerceIn(0, around.text.length))
+            if (!endsWithTyped(before, around.selectionStart, around.selectionEnd, typed.text)) return false
+            connection.deleteSurroundingText(typed.text.length, 0)
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not take the text back", e)
+            false
+        }
+    }
+
+    /**
+     * Types [text] into [field] once it has the keyboard again, after the user left it for the
+     * Fix screen. [exact] puts back what was taken out as it was, with no space added. When the
+     * field does not come back in time, the text is left on the clipboard instead.
+     */
+    suspend fun typeInto(field: String, text: String, exact: Boolean): InsertResult {
+        if (text.isEmpty()) return InsertResult.FAILED
+        val deadline = SystemClock.uptimeMillis() + FIELD_RETURN_MS
+        while (serviceBridge.accessibilityService?.focusedFieldKey() != field) {
+            if (SystemClock.uptimeMillis() > deadline) return leaveOnClipboard(text)
+            delay(FIELD_POLL_MS)
+        }
+        val service = serviceBridge.accessibilityService ?: return leaveOnClipboard(text)
+        return if (commitViaInputMethod(service, text, sensitive = exact) != null) {
+            InsertResult.INSERTED
+        } else {
+            leaveOnClipboard(text)
+        }
+    }
+
+    private fun insertIntoFocusedNode(service: AccessibilityService, text: String, sensitive: Boolean): InsertResult {
         var secret = sensitive
         return try {
             val node = service.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
@@ -179,19 +245,22 @@ class TextInserter @Inject constructor(
         return true
     }
 
-    /** Types at the cursor like a keyboard does (Android 13 and up). */
+    /**
+     * Types at the cursor like a keyboard does (Android 13 and up). Returns what was typed,
+     * spacing included, or null when nothing was. [sensitive] types [text] exactly as it is.
+     */
     private fun commitViaInputMethod(
         service: AccessibilityService,
         text: String,
         sensitive: Boolean
-    ): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
-        val inputMethod = service.inputMethod ?: return false
-        if (!inputMethod.currentInputStarted) return false
+    ): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        val inputMethod = service.inputMethod ?: return null
+        if (!inputMethod.currentInputStarted) return null
         // A TYPE_NULL field may silently ignore committed text, and a commit reports nothing back.
-        val editor = inputMethod.currentInputEditorInfo ?: return false
-        if (editor.inputType == InputType.TYPE_NULL) return false
-        val connection = inputMethod.currentInputConnection ?: return false
+        val editor = inputMethod.currentInputEditorInfo ?: return null
+        if (editor.inputType == InputType.TYPE_NULL) return null
+        val connection = inputMethod.currentInputConnection ?: return null
         return try {
             // The field is not even read when the text must stay exact.
             val before = if (sensitive || takesExactText(editor.inputType)) {
@@ -203,12 +272,13 @@ class TextInserter @Inject constructor(
                     }
                 }.getOrNull().orEmpty()
             }
-            connection.commitText(withSpacing(before, text), 1, null)
+            val typed = withSpacing(before, text)
+            connection.commitText(typed, 1, null)
             Log.d(TAG, "Text inserted via input connection")
-            true
+            typed
         } catch (e: Exception) {
             Log.w(TAG, "Input connection commit failed", e)
-            false
+            null
         }
     }
 

@@ -40,13 +40,16 @@ import com.github.gafiatulin.parakeetflow.core.glossary.learnedMessage
 import com.github.gafiatulin.parakeetflow.core.model.AppPhase
 import com.github.gafiatulin.parakeetflow.core.model.BubbleColors
 import com.github.gafiatulin.parakeetflow.core.model.BubblePosition
+import com.github.gafiatulin.parakeetflow.insertion.FixInPlace
 import com.github.gafiatulin.parakeetflow.orchestrator.RewritePreview
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.hypot
 
 @Singleton
-class BubbleOverlayManager @Inject constructor() {
+class BubbleOverlayManager @Inject constructor(
+    private val fixInPlace: FixInPlace
+) {
 
     companion object {
         private const val TAG = "BubbleOverlay"
@@ -56,9 +59,9 @@ class BubbleOverlayManager @Inject constructor() {
         private const val EDGE_MARGIN_PX = 16
         private const val CARD_SHADOW_DP = 12
         private const val RESULT_LINGER_MS = 1800L
-        // Long enough to reach Fix, or to read what was learned and take it back.
-        private const val FIX_LINGER_MS = 4000L
-        private const val LEARNED_LINGER_MS = 6000L
+        // The Fix pill: long enough to reach Fix, or to read what was learned and take it back.
+        private const val FIX_LINGER_MS = 3000L
+        private const val LEARNED_LINGER_MS = 5000L
         // The send countdown is 1.5 s; the rest lets the card be seen going away after it.
         private const val SEND_LINGER_MS = 2200L
         private const val NOTICE_LINGER_MS = 3500L
@@ -97,6 +100,13 @@ class BubbleOverlayManager @Inject constructor() {
     }
 
     private var card: CardWindow? = null
+
+    // The Fix pill beside the bubble once a dictation's text is in.
+    private class PillWindow(val view: ComposeView, val owner: BubbleLifecycleOwner) {
+        val visibility = MutableTransitionState(false).apply { targetState = true }
+    }
+
+    private var pill: PillWindow? = null
     private val liveWords = mutableStateOf("")
     private var hasLiveWords = false
     // Starts from the setting and is switched by tapping the live line, for as long as the bubble is up.
@@ -262,6 +272,8 @@ class BubbleOverlayManager @Inject constructor() {
     // -- Drag handling --
 
     private fun onDragStarted(context: Context) {
+        // The pill would be left behind where the bubble was.
+        hidePill()
         wasInDismissZone = false
         dismissProgress.floatValue = 0f
         snapAnim?.cancel()
@@ -417,16 +429,97 @@ class BubbleOverlayManager @Inject constructor() {
         val view = card?.view
         if (preview.result.value == null || view == null) {
             closePreview(preview)
+        } else if (preview.recordId.value != null && !preview.sending.value) {
+            // The text is about to be in the field, so the card goes and only Fix stays, small.
+            closePreview(preview)
+            showFixPill(preview)
         } else {
-            val linger = when {
-                // Until the countdown is over: the card is where it can be cancelled.
-                preview.sending.value -> SEND_LINGER_MS
-                preview.learned.value.isNotEmpty() -> LEARNED_LINGER_MS
-                preview.recordId.value != null -> FIX_LINGER_MS
-                else -> RESULT_LINGER_MS
-            }
+            // Until the countdown is over: the card is where a send can be cancelled.
+            val linger = if (preview.sending.value) SEND_LINGER_MS else RESULT_LINGER_MS
             view.postDelayed({ closePreview(preview) }, linger)
         }
+    }
+
+    private fun showFixPill(preview: RewritePreview) {
+        pill?.let(::removePill)
+        val recordId = preview.recordId.value ?: return
+        val context = bubbleView?.context ?: return
+        val wm = windowManager ?: return
+        val shadow = (CARD_SHADOW_DP * density).toInt()
+        val params = createOverlayParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            (PILL_DP * density).toInt() + shadow * 2
+        ).apply { disableMoveAnimation() }
+        placePill(params)
+        val owner = BubbleLifecycleOwner()
+        val view = ComposeView(context)
+        val window = PillWindow(view, owner)
+        val colors = bubbleColors
+        val onRight = onRightEdge.value
+        view.apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent {
+                val learned = preview.learned.collectAsState().value
+                Box(Modifier.padding(CARD_SHADOW_DP.dp)) {
+                    FixPill(
+                        visibility = window.visibility,
+                        colors = colors,
+                        onRight = onRight,
+                        learned = learnedMessage(learned),
+                        onUndoLearned = { preview.undoLearned() },
+                        onFix = {
+                            // Taken out of the field first, while that app still has the keyboard.
+                            fixInPlace.begin(recordId, preview.typed)
+                            openFix(recordId)
+                            hidePill()
+                        }
+                    )
+                }
+                val gone = window.visibility.isIdle && !window.visibility.currentState &&
+                    !window.visibility.targetState
+                LaunchedEffect(gone) {
+                    if (gone) removePill(window)
+                }
+            }
+        }
+        owner.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        owner.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        owner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        pill = window
+        wm.addView(view, params)
+        val linger = if (preview.learned.value.isNotEmpty()) LEARNED_LINGER_MS else FIX_LINGER_MS
+        view.postDelayed({ if (pill === window) hidePill() }, linger)
+    }
+
+    /** Beside the bubble on its inward side, centred on the circle. */
+    private fun placePill(params: WindowManager.LayoutParams) {
+        val shadow = (CARD_SHADOW_DP * density).toInt()
+        val circleTop = currentY + (BUBBLE_PADDING_DP * density).toInt()
+        val circleLeft = currentX + (BUBBLE_PADDING_DP * density).toInt()
+        val circleSize = (bubbleSizeDp * density).toInt()
+        val gap = (CARD_GAP_DP * density).toInt()
+        // Measured from the right edge when the bubble is on the right, so the pill can wrap its width.
+        params.gravity = Gravity.TOP or if (onRightEdge.value) Gravity.RIGHT else Gravity.LEFT
+        params.x = if (onRightEdge.value) {
+            screenWidth - (circleLeft - gap) - shadow
+        } else {
+            circleLeft + circleSize + gap - shadow
+        }
+        params.y = CardPlacement.centredTop(circleTop, circleSize, (PILL_DP * density).toInt()) - shadow
+    }
+
+    private fun hidePill() {
+        pill?.visibility?.targetState = false
+    }
+
+    private fun removePill(window: PillWindow) {
+        if (pill !== window) return
+        pill = null
+        window.owner.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        window.owner.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        window.owner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        try { windowManager?.removeView(window.view) } catch (_: Exception) {}
     }
 
     /** Says on the card why nothing was typed. False when there is no bubble to put it by. */
@@ -546,8 +639,6 @@ class BubbleOverlayManager @Inject constructor() {
                 val preview = cardPreview.value
                 val raw = preview?.words?.collectAsState()?.value
                 val result = preview?.result?.collectAsState()?.value
-                val recordId = preview?.recordId?.collectAsState()?.value
-                val learned = preview?.learned?.collectAsState()?.value.orEmpty()
                 val sending = preview?.sending?.collectAsState()?.value == true
                 Box(
                     Modifier.fillMaxSize().padding(CARD_SHADOW_DP.dp),
@@ -570,13 +661,6 @@ class BubbleOverlayManager @Inject constructor() {
                             if (notice.value != null) endNotice.run() else preview?.let(::closePreview)
                         },
                         onCancel = { preview?.cancel() },
-                        canFix = recordId != null,
-                        onFix = {
-                            recordId?.let(::openFix)
-                            preview?.let(::closePreview)
-                        },
-                        learned = learnedMessage(learned),
-                        onUndoLearned = { preview?.undoLearned() },
                         sending = sending,
                         onCancelSend = { preview?.cancelSend() },
                         onToggleLines = {
@@ -745,6 +829,7 @@ class BubbleOverlayManager @Inject constructor() {
         // A new recording drops the previous result, even one that shows no live words.
         if (newPhase == AppPhase.RECORDING && phase.value != AppPhase.PAUSED) {
             holdingPreview = false
+            hidePill()
             // The words stay, so a leaving notice does not turn into the dictation before it.
             holdingNotice = false
         }
@@ -762,6 +847,7 @@ class BubbleOverlayManager @Inject constructor() {
         snapAnim = null
         hideDismissZone()
         card?.let(::removeCard)
+        pill?.let(::removePill)
         bubbleView?.removeCallbacks(endNotice)
         holdingNotice = false
         notice.value = null

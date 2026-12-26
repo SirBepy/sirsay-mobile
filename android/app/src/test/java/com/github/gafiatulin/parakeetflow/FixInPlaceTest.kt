@@ -1,0 +1,41 @@
+package com.github.gafiatulin.parakeetflow
+
+import com.github.gafiatulin.parakeetflow.insertion.Typed
+import com.github.gafiatulin.parakeetflow.insertion.endsWithTyped
+import com.github.gafiatulin.parakeetflow.insertion.putBack
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FixInPlaceTest {
+
+    @Test
+    fun `the dictation is taken out only while it is right before the cursor`() {
+        assertTrue(endsWithTyped("Hi. How are you", 15, 15, " How are you"))
+        assertTrue(endsWithTyped("How are you", 11, 11, "How are you"))
+    }
+
+    @Test
+    fun `text the user typed after it is never taken`() {
+        // Typed more after the dictation, so the dictation is no longer what ends at the cursor.
+        assertFalse(endsWithTyped("Hi. How are you, Ana", 20, 20, " How are you"))
+        // The cursor moved into the middle of it.
+        assertFalse(endsWithTyped("Hi. How are", 11, 11, " How are you"))
+        // Something is selected: an edit is under way.
+        assertFalse(endsWithTyped("Hi. How are you", 4, 15, " How are you"))
+        // The field was cleared or changed.
+        assertFalse(endsWithTyped("", 0, 0, " How are you"))
+        assertFalse(endsWithTyped("Hi. How are yoU", 15, 15, " How are you"))
+        assertFalse(endsWithTyped("anything", 8, 8, ""))
+    }
+
+    @Test
+    fun `saving puts the correction in and cancelling puts back exactly what was taken`() {
+        val typed = Typed("chat:12:message", " I talked to Tao.")
+        assertEquals("I talked to Theo." to false, putBack(typed, "  I talked to Theo. "))
+        assertEquals(" I talked to Tao." to true, putBack(typed, null))
+        // A correction emptied out cannot leave the field without its text.
+        assertEquals(" I talked to Tao." to true, putBack(typed, "   "))
+    }
+}

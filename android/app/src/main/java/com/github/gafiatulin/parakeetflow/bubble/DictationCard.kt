@@ -23,13 +23,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,6 +84,7 @@ private const val STATUS_DP = 60 // status row and the gap above it
 private const val SLOW_NOTE_DP = 52 // two lines of bodyMedium and the gap above them
 private const val SLOW_AFTER_MS = 10_000L
 private const val REVEAL_TICK_MS = 40L
+internal const val PILL_DP = 48 // one touch target high
 private val OnLight = Color(0xFF2B1D00)
 
 /** Text colour that stays readable on any card colour the user picks. */
@@ -93,7 +98,7 @@ data class CardContent(val stage: CardStage, val words: String) {
     companion object {
         /**
          * [heard] is null while recording and holds the live words once recording stopped;
-         * [raw] is the full transcript waiting for its rewrite, [result] the rewrite and
+         * [raw] is the full transcript waiting for its rewrite, [result] the text about to be typed and
          * [notice] says why a dictation was not typed.
          */
         fun of(
@@ -140,11 +145,6 @@ fun DictationCard(
     onUseMine: () -> Unit,
     onClose: () -> Unit,
     onCancel: () -> Unit = {},
-    // Once the text is in: Fix opens it for correcting; [learned] says what a spoken spelling taught.
-    canFix: Boolean = false,
-    onFix: () -> Unit = {},
-    learned: String? = null,
-    onUndoLearned: () -> Unit = {},
     // A spoken "press send" is about to be pressed; any tap on the card stops it.
     sending: Boolean = false,
     onCancelSend: () -> Unit = {},
@@ -245,11 +245,11 @@ fun DictationCard(
                         )
                     }
                     AnimatedVisibility(
-                        visible = stage == CardStage.DONE && (canFix || learned != null || sending),
+                        visible = stage == CardStage.DONE && sending,
                         enter = fadeIn(tween(MORPH_MS)) + expandVertically(tween(MORPH_MS)),
                         exit = fadeOut(tween(FADE_MS)) + shrinkVertically(tween(MORPH_MS))
                     ) {
-                        DoneRow(canFix, onFix, learned, onUndoLearned, sending, onCancelSend, foreground, background)
+                        SendingRow(onCancelSend, foreground, background)
                     }
                     AnimatedVisibility(
                         visible = working && slow,
@@ -318,53 +318,77 @@ private fun Modifier.liveLineGestures(
     }
 }
 
-/** Under the finished text: what was learned from a spoken correction, with Undo, and Fix. */
+/** Under the finished text while a spoken "press send" can still be stopped. */
 @Composable
-private fun DoneRow(
-    canFix: Boolean,
-    onFix: () -> Unit,
-    learned: String?,
-    onUndoLearned: () -> Unit,
-    sending: Boolean,
-    onCancelSend: () -> Unit,
-    foreground: Color,
-    background: Color
-) {
+private fun SendingRow(onCancelSend: () -> Unit, foreground: Color, background: Color) {
     Row(
         // The button's height, so the row does not grow when it appears.
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (sending) {
-            // Replaces Fix for the moment the send can still be stopped.
-            Text("Sending...", color = foreground, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.weight(1f))
-            Button(
-                onClick = onCancelSend,
-                colors = ButtonDefaults.buttonColors(containerColor = foreground, contentColor = background)
-            ) { Text("Cancel send") }
-            return@Row
-        }
-        if (learned != null) {
-            Text(
-                learned,
-                color = foreground,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            TextButton(
-                onClick = onUndoLearned,
-                colors = ButtonDefaults.textButtonColors(contentColor = foreground)
-            ) { Text("Undo") }
-        }
+        Text("Sending...", color = foreground, style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.weight(1f))
-        if (canFix) {
-            Button(
-                onClick = onFix,
-                colors = ButtonDefaults.buttonColors(containerColor = foreground, contentColor = background)
-            ) { Text("Fix") }
+        Button(
+            onClick = onCancelSend,
+            colors = ButtonDefaults.buttonColors(containerColor = foreground, contentColor = background)
+        ) { Text("Cancel send") }
+    }
+}
+
+/**
+ * Once the text is in the field: a small pill beside the bubble with Fix, and what a spoken
+ * spelling taught with its Undo. It covers little of the app and leaves on its own.
+ */
+@Composable
+fun FixPill(
+    visibility: MutableTransitionState<Boolean>,
+    colors: BubbleColors,
+    onRight: Boolean,
+    learned: String?,
+    onUndoLearned: () -> Unit,
+    onFix: () -> Unit
+) {
+    ParakeetFlowTheme(darkTheme = true) {
+        val background = Color(colors.words)
+        val foreground = onColor(background)
+        // Grows out of the bubble, which is on its outer side.
+        val origin = TransformOrigin(if (onRight) 1f else 0f, 0.5f)
+        AnimatedVisibility(
+            visibleState = visibility,
+            enter = fadeIn(tween(ENTER_MS)) +
+                scaleIn(tween(ENTER_MS, easing = FastOutSlowInEasing), 0.92f, origin),
+            exit = fadeOut(tween(EXIT_MS)) + scaleOut(tween(EXIT_MS), 0.92f, origin)
+        ) {
+            Surface(
+                modifier = Modifier.height(PILL_DP.dp),
+                shape = RoundedCornerShape(50),
+                color = background,
+                contentColor = foreground,
+                shadowElevation = 6.dp
+            ) {
+                Row(
+                    modifier = Modifier.animateContentSize(tween(MORPH_MS)).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val buttons = ButtonDefaults.textButtonColors(contentColor = foreground)
+                    if (learned != null) {
+                        Text(
+                            learned,
+                            color = foreground,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 12.dp).widthIn(max = 140.dp)
+                        )
+                        TextButton(onClick = onUndoLearned, colors = buttons) { Text("Undo") }
+                    }
+                    TextButton(onClick = onFix, colors = buttons) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Fix")
+                    }
+                }
+            }
         }
     }
 }

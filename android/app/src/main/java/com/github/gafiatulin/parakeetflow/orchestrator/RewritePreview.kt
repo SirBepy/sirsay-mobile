@@ -1,6 +1,7 @@
 package com.github.gafiatulin.parakeetflow.orchestrator
 
 import com.github.gafiatulin.parakeetflow.core.glossary.LearnedWord
+import com.github.gafiatulin.parakeetflow.insertion.Typed
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -12,8 +13,8 @@ import kotlinx.coroutines.selects.select
 
 /**
  * One dictation's card from the moment recording stops. It starts with the words [heard] live,
- * [words] is null while transcribing, [result] is the finished rewrite and [useMine] completes
- * if the user keeps their own words.
+ * [words] is null while transcribing, [result] is the text about to be typed (rewritten or not)
+ * and [useMine] completes if the user keeps their own words.
  */
 class RewritePreview(
     val heard: String = "",
@@ -26,6 +27,10 @@ class RewritePreview(
 
     /** The History entry of this dictation once its text is in: what the card's Fix button opens. */
     val recordId = MutableStateFlow<String?>(null)
+
+    /** What was typed into which field, so Fix can take it back; null when it was not typed. */
+    @Volatile
+    var typed: Typed? = null
 
     /** What a spoken spelling correction in this dictation taught the glossary, offered with an Undo. */
     val learned = MutableStateFlow<List<LearnedWord>>(emptyList())
