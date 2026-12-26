@@ -199,8 +199,8 @@ object SpokenNumbers {
         private fun year(i: Int): Found? {
             val head = YEAR_HEADS[lower(i)] ?: return null
             if (!joined(i)) return null
-            // "Ten twenty thirty" is a list, not 10 and 2030.
-            if (i > 0 && joined(i - 1) && num(lower(i - 1)) != null) return null
+            // "Ten twenty thirty" is a list, not 10 and 2030; "May third nineteen ninety" is a date.
+            if (i > 0 && joined(i - 1) && num(lower(i - 1))?.ordinal == false) return null
             val tail = twoDigits(i + 1) ?: return null
             val last = tail.next - 1
             if (continues(last) || measured(last, asTime = true)) return null

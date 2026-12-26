@@ -34,7 +34,7 @@ class FixInPlace @Inject constructor(
     private val serviceBridge: ServiceBridge,
     private val pipelineLog: PipelineLog
 ) {
-    private class Taken(val recordId: String, val typed: Typed, val mark: String)
+    private class Taken(val recordId: String, val typed: Typed, val spot: Spot)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -54,10 +54,10 @@ class FixInPlace @Inject constructor(
     fun begin(recordId: String, typed: Typed?): Boolean {
         // A Fix still open from before keeps its own text: it goes back first.
         abandon()
-        val mark = typed?.let(textInserter::takeBack)
-        pipelineLog.add("fix: taken out of the field=${mark != null}")
-        if (mark != null) taken = Taken(recordId, typed, mark)
-        return mark != null
+        val spot = typed?.let(textInserter::takeBack)
+        pipelineLog.add("fix: taken out of the field=${spot != null}")
+        if (spot != null) taken = Taken(recordId, typed, spot)
+        return spot != null
     }
 
     /**
@@ -69,7 +69,7 @@ class FixInPlace @Inject constructor(
         taken = null
         val (text, exact) = putBack(current.typed, corrected)
         scope.launch {
-            val result = textInserter.typeInto(current.typed.field, current.mark, text, exact)
+            val result = textInserter.typeInto(current.typed.field, current.spot, text, exact)
             pipelineLog.add("fix: put back corrected=${!exact} result=$result")
             insertNotice(text, result, sensitive = false)?.let(serviceBridge::showNotice)
         }

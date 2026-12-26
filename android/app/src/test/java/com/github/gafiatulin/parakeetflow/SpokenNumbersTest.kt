@@ -46,7 +46,8 @@ class SpokenNumbersTest {
         "twenty ten" to "2010",
         "nineteen oh five" to "1905",
         "two thousand and five" to "2005",
-        "two thousand and twenty four" to "2024"
+        "two thousand and twenty four" to "2024",
+        "May third nineteen ninety" to "May third 1990"
     )
 
     @Test

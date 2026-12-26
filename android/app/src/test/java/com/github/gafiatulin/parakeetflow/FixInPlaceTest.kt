@@ -35,13 +35,15 @@ class FixInPlaceTest {
     @Test
     fun `the spot is marked only once the text is really gone`() {
         // Deleted as asked: the mark is what is left before the cursor.
-        assertEquals("Hi.", markAfterTakeBack("Hi.", "Hi.", " How are you"))
+        assertEquals("Hi.", markAfterTakeBack("Hi.", "Hi.", " How are you", shift = null))
+        assertEquals("Hi.", markAfterTakeBack("Hi.", "Hi.", " How are you", shift = 12))
         // The delete did nothing: the text is still there, so it was not taken out.
-        assertNull(markAfterTakeBack("Hi.", "Hi. How are you", " How are you"))
-        // A repeat of the same words is still deleted once, and the mark is the copy before it.
-        assertEquals("Ha ha", markAfterTakeBack("Ha ha", "Ha ha", " ha"))
+        assertNull(markAfterTakeBack("Hi.", "Hi. How are you", " How are you", shift = null))
+        // Text that only repeats reads the same either way; the cursor that did not move tells.
+        assertNull(markAfterTakeBack("haha", "haha", "ha", shift = 0))
+        assertEquals("haha", markAfterTakeBack("haha", "haha", "ha", shift = 2))
         // Something else changed: the spot is marked as it is now, so put-back checks against that.
-        assertEquals("Hi", markAfterTakeBack("Hi.", "Hi", " How are you"))
+        assertEquals("Hi", markAfterTakeBack("Hi.", "Hi", " How are you", shift = null))
     }
 
     @Test
