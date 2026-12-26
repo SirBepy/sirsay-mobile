@@ -84,6 +84,7 @@ fun HistoryScreen(
     var confirmClear by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<TranscriptionRecord?>(null) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val takenOut by viewModel.takenOut.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -224,7 +225,7 @@ fun HistoryScreen(
         }
         EditDialog(
             record = record,
-            inField = viewModel.isTakenOut(record.id),
+            inField = takenOut == record.id,
             onDismiss = {
                 editingId = null
                 if (viewModel.finishFix(record.id, null)) backToField()

@@ -151,9 +151,11 @@ Numbers said as words are written as digits. This is done in code, after the mod
 
 The money and percent forms are also applied to digits the recognizer wrote itself ("25 dollars" becomes "$25").
 
-**What stays words.** A single number below ten ("two cats", "one of the", "no one", "two or three"), unless a measure follows it ("five km", "five dollars", "five percent", "five pm") or a label comes before it ("page five", "version two"). "A hundred" and "a thousand" alone ("a hundred times"). Single-word ordinals below ten ("first", "the third"), and "a tenth" (a fraction). Plurals ("hundreds", "the nineteen nineties"). Numbers split by punctuation stay apart ("five, six, seven"). A number word glued to a word by a hyphen keeps its form below ten ("a five-year plan").
+**What stays words.** A single number below ten ("two cats", "one of the", "no one", "two or three"), unless a measure follows it ("five km", "five dollars", "five percent", "five pm") or a label comes before it ("page five", "version two"). "Number" and "figure" are not labels, since "my number one fan" and "figure one out" are words. "A hundred" and "a thousand" alone ("a hundred times"). Single-word ordinals below ten ("first", "the third"), and "a tenth" (a fraction). Plurals ("hundreds", "the nineteen nineties"). Numbers split by punctuation stay apart ("five, six, seven"). A number word glued to a word by a hyphen keeps its form below ten ("a five-year plan").
 
-**Not a time.** Before a measure or a duration ("two fifteen minute breaks" gives "two 15 minute breaks"). "Second" after a number is a unit, not an ordinal, unless "the" comes before the number or "of" after it ("a thirty second clip" gives "a 30 second clip", "the twenty second of May" gives "the 22nd of May").
+**Not a time.** Before a measure or a duration ("two fifteen minute breaks" gives "two 15 minute breaks"). A hyphen counts too ("two fifteen-minute breaks" gives "two 15-minute breaks", "three twenty-dollar bills" gives "three 20-dollar bills"). "Second" after a number is a unit, not an ordinal, unless "the" or a month comes before the number or "of" after it ("a thirty second clip" gives "a 30 second clip", "the twenty second of May" gives "the 22nd of May", "May twenty second" gives "May 22nd").
+
+**Not a year.** A year is not read straight after another number word, so a list said without pauses stays a list ("ten twenty thirty" gives "10 20 30").
 
 **Snippets.** A snippet trigger with a number word also matches it written as digits ("room twenty" matches "room 20").
 

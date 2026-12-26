@@ -72,6 +72,7 @@ class SpokenNumbersTest {
         "May twenty fifth" to "May 25th",
         "the twenty second of May" to "the 22nd of May",
         "the twenty third" to "the 23rd",
+        "May twenty second" to "May 22nd",
         "the eleventh" to "the 11th",
         "the twelfth" to "the 12th",
         "one hundred and first" to "101st",
@@ -99,19 +100,24 @@ class SpokenNumbersTest {
         "a tenth of it" to "a tenth of it",
         "one-on-one" to "one-on-one",
         "a five-year plan" to "a five-year plan",
-        "someone and anyone" to "someone and anyone"
+        "someone and anyone" to "someone and anyone",
+        "my number one fan" to "my number one fan",
+        "I can't figure one out" to "I can't figure one out"
     )
 
     @Test
     fun `a punctuated list stays apart`() = check(
         "five, six, seven" to "five, six, seven",
-        "ten, twenty, thirty" to "10, 20, 30"
+        "ten, twenty, thirty" to "10, 20, 30",
+        "ten twenty thirty" to "10 20 30"
     )
 
     @Test
     fun `a duration is not read as a time`() = check(
         "a thirty second clip" to "a 30 second clip",
-        "two fifteen minute breaks" to "two 15 minute breaks"
+        "two fifteen minute breaks" to "two 15 minute breaks",
+        "two fifteen-minute breaks" to "two 15-minute breaks",
+        "three twenty-dollar bills" to "three 20-dollar bills"
     )
 
     @Test

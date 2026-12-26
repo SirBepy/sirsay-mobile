@@ -471,7 +471,8 @@ class BubbleOverlayManager @Inject constructor(
                         onFix = {
                             // Taken out of the field first, while that app still has the keyboard.
                             fixInPlace.begin(recordId, preview.typed)
-                            openFix(recordId)
+                            // No Fix screen to put it back from, so it goes back now.
+                            if (!openFix(recordId)) fixInPlace.finish(recordId, null)
                             hidePill()
                         }
                     )
@@ -486,8 +487,15 @@ class BubbleOverlayManager @Inject constructor(
         owner.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         owner.handleLifecycleEvent(Lifecycle.Event.ON_START)
         owner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        try {
+            wm.addView(view, params)
+        } catch (e: Exception) {
+            // Fix stays reachable from History; the dictation itself must not fail over it.
+            Log.w(TAG, "Cannot show the Fix pill", e)
+            owner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+            return
+        }
         pill = window
-        wm.addView(view, params)
         val linger = if (preview.learned.value.isNotEmpty()) LEARNED_LINGER_MS else FIX_LINGER_MS
         view.postDelayed({ if (pill === window) hidePill() }, linger)
     }
@@ -535,15 +543,18 @@ class BubbleOverlayManager @Inject constructor(
     }
 
     /** Opens the app on the dictation's History entry, ready to correct. */
-    private fun openFix(recordId: String) {
-        val context = appContext ?: return
+    /** False when the app could not be opened. */
+    private fun openFix(recordId: String): Boolean {
+        val context = appContext ?: return false
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(MainActivity.EXTRA_FIX_RECORD, recordId)
-        try {
+        return try {
             context.startActivity(intent)
+            true
         } catch (e: Exception) {
             Log.w(TAG, "Cannot open the app to fix a dictation", e)
+            false
         }
     }
 

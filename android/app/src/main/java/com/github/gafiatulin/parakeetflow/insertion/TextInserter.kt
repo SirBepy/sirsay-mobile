@@ -1,6 +1,7 @@
 package com.github.gafiatulin.parakeetflow.insertion
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.InputMethod
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -12,6 +13,7 @@ import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
 import com.github.gafiatulin.parakeetflow.service.ServiceBridge
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
@@ -36,6 +38,20 @@ class Insertion(val result: InsertResult, val typed: Typed? = null)
 internal fun endsWithTyped(before: CharSequence, selectionStart: Int, selectionEnd: Int, typed: String): Boolean =
     typed.isNotEmpty() && selectionStart == selectionEnd && selectionStart in typed.length..before.length &&
         before.subSequence(selectionStart - typed.length, selectionStart).toString() == typed
+
+/** How much of the text before the cursor marks the spot a Fix took its text from. */
+internal const val MARK_LENGTH = 40
+
+/**
+ * The mark left once [typed] was deleted: [now], the text before the cursor, or null when the
+ * delete did not happen. [expected] is what was before the cursor without [typed], cut to
+ * [MARK_LENGTH] like [now].
+ */
+internal fun markAfterTakeBack(expected: String, now: String, typed: String): String? = when {
+    now == expected -> now
+    now.endsWith(typed) -> null
+    else -> now
+}
 
 /**
  * What to try once the input connection is unavailable. Password text never touches the clipboard,
@@ -147,43 +163,71 @@ class TextInserter @Inject constructor(
 
     /**
      * Deletes [typed] from its field, but only while that field has the keyboard and still holds
-     * exactly that text right before the cursor. False, with nothing touched, otherwise.
+     * exactly that text right before the cursor. Returns the mark of the spot for [typeInto], or
+     * null with nothing touched.
      */
-    fun takeBack(typed: Typed): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
-        val service = serviceBridge.accessibilityService ?: return false
-        if (service.focusedFieldKey() != typed.field) return false
-        val connection = service.inputMethod?.currentInputConnection ?: return false
+    fun takeBack(typed: Typed): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        val service = serviceBridge.accessibilityService ?: return null
+        if (service.focusedFieldKey() != typed.field) return null
+        val connection = service.inputMethod?.currentInputConnection ?: return null
         return try {
-            val around = connection.getSurroundingText(typed.text.length, 0, 0) ?: return false
-            val before = around.text.subSequence(0, around.selectionStart.coerceIn(0, around.text.length))
-            if (!endsWithTyped(before, around.selectionStart, around.selectionEnd, typed.text)) return false
+            val before = textBeforeCursor(connection, typed.text.length + MARK_LENGTH) ?: return null
+            if (!endsWithTyped(before, before.length, before.length, typed.text)) return null
+            val expected = before.dropLast(typed.text.length).takeLast(MARK_LENGTH)
             connection.deleteSurroundingText(typed.text.length, 0)
-            true
+            // A delete over this connection reports nothing back, so the field is read again. When
+            // that read fails, the mark check in typeInto still keeps the user's text safe.
+            val now = textBeforeCursor(connection, MARK_LENGTH) ?: expected
+            markAfterTakeBack(expected, now, typed.text)
         } catch (e: Exception) {
             Log.w(TAG, "Could not take the text back", e)
-            false
+            null
         }
     }
 
     /**
      * Types [text] into [field] once it has the keyboard again, after the user left it for the
-     * Fix screen. [exact] puts back what was taken out as it was, with no space added. When the
+     * Fix screen, but only with the cursor back at [mark], the spot it was taken from. [exact]
+     * puts back what was taken out as it was, with no space added. Anywhere else, or when the
      * field does not come back in time, the text is left on the clipboard instead.
      */
-    suspend fun typeInto(field: String, text: String, exact: Boolean): InsertResult {
+    suspend fun typeInto(field: String, mark: String, text: String, exact: Boolean): InsertResult {
         if (text.isEmpty()) return InsertResult.FAILED
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return leaveOnClipboard(text)
         val deadline = SystemClock.uptimeMillis() + FIELD_RETURN_MS
-        while (serviceBridge.accessibilityService?.focusedFieldKey() != field) {
-            if (SystemClock.uptimeMillis() > deadline) return leaveOnClipboard(text)
-            delay(FIELD_POLL_MS)
+        // Seen twice in a row, so the field has settled with the keyboard and is not just passing.
+        var seen = 0
+        while (seen < 2) {
+            seen = if (serviceBridge.accessibilityService?.focusedFieldKey() == field) seen + 1 else 0
+            if (seen < 2) {
+                if (SystemClock.uptimeMillis() > deadline) return leaveOnClipboard(text)
+                delay(FIELD_POLL_MS)
+            }
         }
         val service = serviceBridge.accessibilityService ?: return leaveOnClipboard(text)
-        return if (commitViaInputMethod(service, text, sensitive = exact) != null) {
-            InsertResult.INSERTED
-        } else {
+        val connection = service.inputMethod?.currentInputConnection ?: return leaveOnClipboard(text)
+        return try {
+            // The field key is often just the app, so the text before the cursor proves it is the
+            // same spot with nothing selected: a commit anywhere else could replace the user's text.
+            if (textBeforeCursor(connection, MARK_LENGTH) != mark) return leaveOnClipboard(text)
+            val committed = commitViaInputMethod(service, text, sensitive = exact)
+                ?: return leaveOnClipboard(text)
+            val landed = textBeforeCursor(connection, committed.length)
+            if (landed != null && !landed.endsWith(committed)) leaveOnClipboard(text) else InsertResult.INSERTED
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not put the text back", e)
             leaveOnClipboard(text)
         }
+    }
+
+    /** The text right before the cursor, at most [length] long; null with a selection or no answer. */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun textBeforeCursor(connection: InputMethod.AccessibilityInputConnection, length: Int): String? {
+        val around = connection.getSurroundingText(length, 0, 0) ?: return null
+        val start = around.selectionStart
+        if (start != around.selectionEnd || start !in 0..around.text.length) return null
+        return around.text.subSequence(0, start).toString()
     }
 
     private fun insertIntoFocusedNode(service: AccessibilityService, text: String, sensitive: Boolean): InsertResult {

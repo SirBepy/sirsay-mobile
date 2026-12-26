@@ -74,10 +74,11 @@ object SpokenNumbers {
         "month", "months", "year", "years"
     )
 
-    // A single digit after one of these is a label: "page 5", "version 2".
+    // A single digit after one of these is a label: "page 5", "version 2". Not "number" or
+    // "figure": "my number one fan" and "figure one out" are words.
     private val LABELS = setOf(
-        "number", "page", "pages", "chapter", "version", "step", "level", "room", "gate", "episode",
-        "season", "section", "platform", "track", "figure", "verse", "grade", "channel", "floor"
+        "page", "pages", "chapter", "version", "step", "level", "room", "gate", "episode",
+        "season", "section", "platform", "track", "verse", "grade", "channel", "floor"
     )
 
     private val MONTHS = setOf(
@@ -165,12 +166,17 @@ object SpokenNumbers {
         /** A number word straight after word [k] would make the match part of a longer number. */
         private fun continues(k: Int) = joined(k) && (num(lower(k + 1)) != null || lower(k + 1) in PLURALS)
 
-        /** A measure follows word [k]; with [clock], "am" and "pm" count too. */
-        private fun measured(k: Int, clock: Boolean = true): Boolean {
-            if (spaced(k) && (lower(k + 1) in MEASURES || lower(k + 1) == "per" && spaced(k + 1) && lower(k + 2) == "cent")) {
+        /**
+         * A measure follows word [k], and "am" or "pm" counts too. [asTime] checks a time or a year
+         * instead: a hyphen links the measure as well ("three twenty-dollar bills"), and am or pm
+         * belongs to the time.
+         */
+        private fun measured(k: Int, asTime: Boolean = false): Boolean {
+            val linked = if (asTime) joined(k) else spaced(k)
+            if (linked && (lower(k + 1) in MEASURES || lower(k + 1) == "per" && spaced(k + 1) && lower(k + 2) == "cent")) {
                 return true
             }
-            return clock && AM_PM.containsMatchIn(text.substring(words[k].end))
+            return !asTime && AM_PM.containsMatchIn(text.substring(words[k].end))
         }
 
         private fun unitAt(k: Int): Int? = if (k < n) UNITS[lower(k)]?.takeIf { it in 1..9 } else null
@@ -193,9 +199,11 @@ object SpokenNumbers {
         private fun year(i: Int): Found? {
             val head = YEAR_HEADS[lower(i)] ?: return null
             if (!joined(i)) return null
+            // "Ten twenty thirty" is a list, not 10 and 2030.
+            if (i > 0 && joined(i - 1) && num(lower(i - 1)) != null) return null
             val tail = twoDigits(i + 1) ?: return null
             val last = tail.next - 1
-            if (continues(last) || measured(last, clock = false)) return null
+            if (continues(last) || measured(last, asTime = true)) return null
             return Found("$head${tail.value.toString().padStart(2, '0')}", tail.next)
         }
 
@@ -206,8 +214,8 @@ object SpokenNumbers {
             val minutes = twoDigits(i + 1) ?: return null
             if (!minutes.padded && minutes.value !in 10..59) return null
             val last = minutes.next - 1
-            if (continues(last) || measured(last, clock = false)) return null
-            if (spaced(last) && lower(last + 1) in DURATIONS) return null
+            if (continues(last) || measured(last, asTime = true)) return null
+            if (joined(last) && lower(last + 1) in DURATIONS) return null
             return Found("$hour:${minutes.value.toString().padStart(2, '0')}", minutes.next)
         }
 
@@ -263,7 +271,9 @@ object SpokenNumbers {
                 }
                 if (!fits) break
                 // "A thirty second clip" is 30 seconds long; "the twenty second" is a date.
-                if (w == "second" && j > i && before(i) != "the" && !(spaced(j) && lower(j + 1) == "of")) break
+                if (w == "second" && j > i && before(i) != "the" && before(i) !in MONTHS &&
+                    !(spaced(j) && lower(j + 1) == "of")
+                ) break
                 when (word.kind) {
                     Kind.UNIT, Kind.TEEN, Kind.TENS -> group += word.value
                     Kind.HUNDRED -> group *= 100

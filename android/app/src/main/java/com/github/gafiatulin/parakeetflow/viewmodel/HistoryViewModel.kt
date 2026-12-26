@@ -42,8 +42,8 @@ class HistoryViewModel @Inject constructor(
         }
     }
 
-    /** The card's Fix took [id]'s text out of the field it was dictated into. */
-    fun isTakenOut(id: String): Boolean = fixInPlace.isTakenOut(id)
+    /** The entry whose text the card's Fix took out of the field it was dictated into. */
+    val takenOut: StateFlow<String?> = fixInPlace.takenOut
 
     /**
      * Puts [corrected] (or with null the text as it was) back into the field the card's Fix took

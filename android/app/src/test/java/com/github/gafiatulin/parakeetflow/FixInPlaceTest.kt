@@ -2,9 +2,11 @@ package com.github.gafiatulin.parakeetflow
 
 import com.github.gafiatulin.parakeetflow.insertion.Typed
 import com.github.gafiatulin.parakeetflow.insertion.endsWithTyped
+import com.github.gafiatulin.parakeetflow.insertion.markAfterTakeBack
 import com.github.gafiatulin.parakeetflow.insertion.putBack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,6 +30,18 @@ class FixInPlaceTest {
         assertFalse(endsWithTyped("", 0, 0, " How are you"))
         assertFalse(endsWithTyped("Hi. How are yoU", 15, 15, " How are you"))
         assertFalse(endsWithTyped("anything", 8, 8, ""))
+    }
+
+    @Test
+    fun `the spot is marked only once the text is really gone`() {
+        // Deleted as asked: the mark is what is left before the cursor.
+        assertEquals("Hi.", markAfterTakeBack("Hi.", "Hi.", " How are you"))
+        // The delete did nothing: the text is still there, so it was not taken out.
+        assertNull(markAfterTakeBack("Hi.", "Hi. How are you", " How are you"))
+        // A repeat of the same words is still deleted once, and the mark is the copy before it.
+        assertEquals("Ha ha", markAfterTakeBack("Ha ha", "Ha ha", " ha"))
+        // Something else changed: the spot is marked as it is now, so put-back checks against that.
+        assertEquals("Hi", markAfterTakeBack("Hi.", "Hi", " How are you"))
     }
 
     @Test
