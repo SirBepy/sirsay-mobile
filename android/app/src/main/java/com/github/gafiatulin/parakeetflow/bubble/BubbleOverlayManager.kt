@@ -542,8 +542,7 @@ class BubbleOverlayManager @Inject constructor(
         return true
     }
 
-    /** Opens the app on the dictation's History entry, ready to correct. */
-    /** False when the app could not be opened. */
+    /** Opens the app on the dictation's History entry, ready to correct. False when the app could not be opened. */
     private fun openFix(recordId: String): Boolean {
         val context = appContext ?: return false
         val intent = Intent(context, MainActivity::class.java)

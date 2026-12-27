@@ -71,7 +71,7 @@ fun HistoryScreen(
     onNavigateToPermissions: () -> Unit,
     onNavigateToModels: () -> Unit,
     appViewModel: AppViewModel,
-    // A dictation to open for correcting, from the card's Fix button.
+    // A dictation to open for correcting, from the Fix pill.
     fixRecordId: String? = null,
     onFixShown: () -> Unit = {},
     viewModel: HistoryViewModel = hiltViewModel()
@@ -287,7 +287,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 
 /**
  * The text of a dictation, to correct. Spellings that changed are added to Words. [inField] says
- * the card's Fix took it out of the field it was dictated into, where saving puts it back.
+ * the Fix pill took it out of the field it was dictated into, where saving puts it back.
  */
 @Composable
 private fun EditDialog(

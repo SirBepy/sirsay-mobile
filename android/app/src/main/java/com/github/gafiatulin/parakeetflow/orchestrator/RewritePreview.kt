@@ -25,7 +25,7 @@ class RewritePreview(
     val result = MutableStateFlow<String?>(null)
     val useMine = CompletableDeferred<Unit>()
 
-    /** The History entry of this dictation once its text is in: what the card's Fix button opens. */
+    /** The History entry of this dictation once its text is in: what the Fix pill opens. */
     val recordId = MutableStateFlow<String?>(null)
 
     /** What was typed into which field, so Fix can take it back; null when it was not typed. */

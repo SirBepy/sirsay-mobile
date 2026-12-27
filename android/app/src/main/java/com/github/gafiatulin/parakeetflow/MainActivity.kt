@@ -87,7 +87,7 @@ private fun direction(from: String?, to: String?): Int {
 class MainActivity : ComponentActivity() {
 
     companion object {
-        /** The History entry to open for correcting, set by the card's Fix button. */
+        /** The History entry to open for correcting, set by the Fix pill. */
         const val EXTRA_FIX_RECORD = "fix_record_id"
     }
 

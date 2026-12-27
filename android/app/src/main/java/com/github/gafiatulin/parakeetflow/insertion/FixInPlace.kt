@@ -23,7 +23,7 @@ internal fun putBack(typed: Typed, corrected: String?): Pair<String, Boolean> {
 }
 
 /**
- * The card's Fix: the dictation leaves the field while it is corrected in the app, and the
+ * The Fix pill: the dictation leaves the field while it is corrected in the app, and the
  * corrected text goes back into the same field. Text is only taken out while the field still
  * holds exactly what was typed, so nothing the user typed is ever removed, and it only goes back
  * at the same spot; when the field or the spot does not come back, it is left on the clipboard.
