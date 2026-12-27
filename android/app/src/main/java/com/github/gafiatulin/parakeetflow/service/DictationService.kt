@@ -36,6 +36,18 @@ import javax.inject.Inject
 internal fun startsListening(action: String?, running: Boolean) =
     running || (action != DictationService.ACTION_RELOAD && action != DictationService.ACTION_REFRESH_BUBBLE)
 
+/** A recording or the text it is turning into keeps the bubble, whatever else is on screen. */
+internal fun pipelineActive(phase: AppPhase) =
+    phase == AppPhase.RECORDING || phase == AppPhase.PAUSED ||
+        phase == AppPhase.PROCESSING || phase == AppPhase.INSERTING
+
+/**
+ * SirSay's Fix dialog keeps the bubble away, since with the keyboard up the dialog's Save sits
+ * where the bubble is and a tap meant for Save would start a recording.
+ */
+internal fun bubbleStepsAside(fixDialogOpen: Boolean, phase: AppPhase) =
+    fixDialogOpen && !pipelineActive(phase)
+
 @AndroidEntryPoint
 class DictationService : Service() {
 
@@ -151,10 +163,16 @@ class DictationService : Service() {
             Log.w(TAG, "showBubble: overlay permission not granted, skipping")
             return
         }
+        if (stepsAside()) {
+            Log.d(TAG, "showBubble: Fix dialog open, skipping")
+            return
+        }
         Log.d(TAG, "showBubble: showing bubble")
 
         serviceScope.launch {
             val settings = preferencesDataStore.settings.first()
+            // The dialog can open while the settings are read.
+            if (stepsAside()) return@launch
             bubbleOverlayManager.show(
                 context = this@DictationService,
                 initialPosition = settings.bubblePosition,
@@ -189,7 +207,30 @@ class DictationService : Service() {
         }
     }
 
+    private fun stepsAside() = bubbleStepsAside(serviceBridge.fixDialogOpen.value, serviceBridge.phase.value)
+
+    private fun hideIfSteppingAside() {
+        if (bubbleOverlayManager.isShowing && stepsAside()) {
+            Log.d(TAG, "Fix dialog open, hiding bubble")
+            bubbleOverlayManager.dismiss()
+        }
+    }
+
     private fun observeTextFieldFocus() {
+        serviceScope.launch {
+            var wasOpen = false
+            serviceBridge.fixDialogOpen.collect { open ->
+                val closed = wasOpen && !open
+                wasOpen = open
+                if (open) {
+                    hideIfSteppingAside()
+                } else if (closed && serviceBridge.textFieldFocused.value && !dismissedByUser) {
+                    // Back in a field (Save returns to the app the text came from): the focus
+                    // event may have come while the dialog was still open.
+                    showBubble()
+                }
+            }
+        }
         serviceScope.launch {
             serviceBridge.textFieldFocusEvent.collect { nodeId ->
                 Log.d(TAG, "Focus event: node=$nodeId, dismissed=$dismissedByUser, last=$lastFocusedNodeClass")
@@ -204,8 +245,7 @@ class DictationService : Service() {
         serviceScope.launch {
             serviceBridge.textFieldFocused.collect { focused ->
                 if (!focused && bubbleOverlayManager.isShowing) {
-                    val phase = serviceBridge.phase.value
-                    if (phase == AppPhase.RECORDING || phase == AppPhase.PAUSED || phase == AppPhase.PROCESSING || phase == AppPhase.INSERTING) {
+                    if (pipelineActive(serviceBridge.phase.value)) {
                         Log.d(TAG, "Focus lost but pipeline active, keeping bubble")
                         return@collect
                     }
@@ -252,6 +292,8 @@ class DictationService : Service() {
         serviceScope.launch {
             serviceBridge.phase.collect { phase ->
                 bubbleOverlayManager.updatePhase(phase)
+                // A recording kept the bubble over the open Fix dialog; once it is done, it goes.
+                hideIfSteppingAside()
 
                 val text = when (phase) {
                     AppPhase.IDLE -> "SirSay ready"

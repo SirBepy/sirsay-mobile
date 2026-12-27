@@ -7,6 +7,7 @@ import com.github.gafiatulin.parakeetflow.core.glossary.LearnedWord
 import com.github.gafiatulin.parakeetflow.core.model.TranscriptionRecord
 import com.github.gafiatulin.parakeetflow.history.HistoryRepository
 import com.github.gafiatulin.parakeetflow.insertion.FixInPlace
+import com.github.gafiatulin.parakeetflow.service.ServiceBridge
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -16,7 +17,8 @@ import javax.inject.Inject
 class HistoryViewModel @Inject constructor(
     private val historyRepository: HistoryRepository,
     private val glossaryStore: GlossaryStore,
-    private val fixInPlace: FixInPlace
+    private val fixInPlace: FixInPlace,
+    private val serviceBridge: ServiceBridge
 ) : ViewModel() {
     val records: StateFlow<List<TranscriptionRecord>> = historyRepository.records
 
@@ -50,6 +52,9 @@ class HistoryViewModel @Inject constructor(
      * it from. False when nothing was taken out, so the app stays where it is.
      */
     fun finishFix(id: String, corrected: String?): Boolean = fixInPlace.finish(id, corrected)
+
+    /** Tells the bubble the Fix dialog is open, so the bubble hides instead of covering the dialog's Save. */
+    fun setFixDialogOpen(open: Boolean) = serviceBridge.updateFixDialogOpen(open)
 
     fun undoLearned(learned: List<LearnedWord>) {
         viewModelScope.launch { glossaryStore.undoLearned(learned) }

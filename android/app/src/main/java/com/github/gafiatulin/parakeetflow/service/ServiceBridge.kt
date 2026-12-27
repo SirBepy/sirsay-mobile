@@ -86,6 +86,18 @@ class ServiceBridge @Inject constructor() {
         _notices.tryEmit(message)
     }
 
+    private val _fixDialogOpen = MutableStateFlow(false)
+
+    /**
+     * Whether SirSay's own Fix this dictation dialog is open. Its text field brings up the
+     * keyboard, which lifts the dialog's Save under the bubble, so the bubble steps aside.
+     */
+    val fixDialogOpen: StateFlow<Boolean> = _fixDialogOpen
+
+    fun updateFixDialogOpen(open: Boolean) {
+        _fixDialogOpen.value = open
+    }
+
     private val _textFieldFocused = MutableStateFlow(false)
 
     /**

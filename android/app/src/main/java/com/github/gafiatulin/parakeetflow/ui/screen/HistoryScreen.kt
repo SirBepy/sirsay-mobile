@@ -219,6 +219,19 @@ fun HistoryScreen(
     }
 
     records.firstOrNull { it.id == editingId }?.let { record ->
+        // Only while SirSay is on screen: a dialog left open behind another app must not keep
+        // the bubble away from that app's fields.
+        DisposableEffect(lifecycleOwner) {
+            val lifecycle = lifecycleOwner.lifecycle
+            val observer = LifecycleEventObserver { _, _ ->
+                viewModel.setFixDialogOpen(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+            }
+            lifecycle.addObserver(observer)
+            onDispose {
+                lifecycle.removeObserver(observer)
+                viewModel.setFixDialogOpen(false)
+            }
+        }
         // SirSay steps aside, so the app the text came from is back and it is typed there again.
         fun backToField() {
             context.findActivity()?.moveTaskToBack(true)
